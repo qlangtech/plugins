@@ -17,9 +17,12 @@
  */
 package com.qlangtech.tis.plugin.ontology.workshop.widget.impl;
 
+import com.alibaba.fastjson.JSONObject;
 import com.qlangtech.tis.extension.TISExtension;
+import com.qlangtech.tis.extension.util.PluginExtraProps;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
+import com.qlangtech.tis.plugin.annotation.TextAreaContentMode;
 import com.qlangtech.tis.plugin.annotation.Validator;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.WorkshopWidget;
 import com.qlangtech.tis.plugin.workshop.widget.IWorkshopWidget;
@@ -32,6 +35,7 @@ import com.qlangtech.tis.plugin.workshop.widget.IWorkshopWidget;
  */
 public class MarkdownWidget extends WorkshopWidget {
 
+    private static final String FIELD_CONTENT = "content";
     /**
      * Markdown 文本内容（支持 {{varName}} 模板变量替换）
      */
@@ -53,6 +57,11 @@ public class MarkdownWidget extends WorkshopWidget {
         public DescriptorImpl() {
             super();
             this.registerSelectOptions(KEY_CONTENT_VAR, WidgetOptionHelper.getStringVariableOptions());
+            PluginExtraProps.Props contentProp
+                    = this.fieldExtraDescs.computeIfAbsent(FIELD_CONTENT, (key) -> new PluginExtraProps.Props(new JSONObject()));
+            JSONObject props = contentProp.getProps();
+            props.put("rows", 15);
+            TextAreaContentMode.markdown.setStyle(props);
         }
 
         @Override

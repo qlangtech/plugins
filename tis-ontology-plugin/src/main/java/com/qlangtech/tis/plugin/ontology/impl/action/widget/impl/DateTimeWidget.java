@@ -19,16 +19,19 @@
 package com.qlangtech.tis.plugin.ontology.impl.action.widget.impl;
 
 import com.alibaba.fastjson.JSONObject;
+import com.google.common.collect.Lists;
 import com.qlangtech.tis.datax.TimeFormat;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.extension.util.PluginExtraProps;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.impl.action.ActionParameterConfig;
 import com.qlangtech.tis.plugin.ontology.impl.action.ValidateScriptBuffer;
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.UserInputWidgetType;
 
 import java.util.Date;
+import java.util.List;
 
 /**
  * 日期时间控件。
@@ -61,6 +64,16 @@ public class DateTimeWidget extends UserInputWidgetType {
         }
         //  "dateTimeFormat": "yyyy-MM-dd HH:mm:ss"
         return getDisplayFormat().format(defaultValue);
+    }
+
+    @Override
+    public List<UDFDesc> getLiteria() {
+        List<UDFDesc> literia = Lists.newArrayList();
+        if (this.defaultValue != null) {
+            literia.add(new UDFDesc("dftVal", this.getDefaultValue()));
+        }
+        literia.add(new UDFDesc("format", this.getDisplayFormat().pattern));
+        return literia;
     }
 
     /**

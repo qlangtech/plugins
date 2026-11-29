@@ -20,6 +20,7 @@ package com.qlangtech.tis.plugin.ontology.impl.action;
 
 import com.qlangtech.tis.extension.Describable;
 import com.qlangtech.tis.extension.Descriptor;
+import com.qlangtech.tis.plugin.datax.transformer.PluginLiteria;
 
 /**
  * Action 参数的数据类型抽象基类（聚合属性插件）。
@@ -38,7 +39,7 @@ import com.qlangtech.tis.extension.Descriptor;
  * @see PrimitiveDataType
  * @see ObjectReferenceDataType
  */
-public abstract class ActionParameterDataType implements Describable<ActionParameterDataType> {
+public abstract class ActionParameterDataType implements Describable<ActionParameterDataType>, PluginLiteria {
 
     /**
      * 返回该数据类型的运行时标识符，供日志、调试使用。

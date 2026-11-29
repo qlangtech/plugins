@@ -24,10 +24,12 @@ import com.qlangtech.tis.extension.Describable;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.manage.common.Option;
 import com.qlangtech.tis.plugin.IPluginStore;
+import com.qlangtech.tis.plugin.MultiDescribleElementLiteria;
 import com.qlangtech.tis.plugin.MultiDescribleElementSetSelector;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.Ontology;
 import com.qlangtech.tis.plugin.ontology.OntologyAction;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
@@ -60,7 +62,7 @@ import java.util.Set;
  */
 @SuppressWarnings("all")
 public class ActionParameterConfig implements Describable<ActionParameterConfig>,
-        IPluginStore.MultiDescribleElement {
+        IPluginStore.MultiDescribleElement, MultiDescribleElementLiteria {
 
     static final String KEY_ONTOLOGY_ACTION_PARAMS = "params";
     /**
@@ -128,6 +130,19 @@ public class ActionParameterConfig implements Describable<ActionParameterConfig>
             return primitive.widgetType.getFormFieldType();
         }
         return FormFieldType.INPUTTEXT;
+    }
+
+    @Override
+    public List<UDFDesc> getLiteria() {
+        List<UDFDesc> literia = Lists.newArrayList();
+        if (StringUtils.isNotEmpty(this.displayName)) {
+            literia.add(new UDFDesc("label", this.displayName));
+        }
+        // 半配置的参数行（多态字段尚未选择）只给 displayName 摘要
+        if (this.dataType != null) {
+            literia.addAll(this.dataType.getLiteria());
+        }
+        return literia;
     }
 
     /**
@@ -277,6 +292,7 @@ public class ActionParameterConfig implements Describable<ActionParameterConfig>
         return this.parameterId;
     }
 
+
     @TISExtension
     public static class DftDescriptor extends MultiDescribleElementSetSelector.MultiDescribleElementDescriptor<ActionParameterConfig> {
 
@@ -394,10 +410,9 @@ public class ActionParameterConfig implements Describable<ActionParameterConfig>
             // （MultiDescribleElementSetSelector.MultiDescribleElementDescriptor#getExtractProps）。
             // 列出的键必须都是本类上真实存在的 @FormField。
             return Lists.newArrayList( //
-                    new ColConfig("parameterId", 25).setClickable()
-                    , new ColConfig("displayName", 15)
+                    new ColConfig("parameterId", 35).setClickable()
                     // , new ColConfig("order", 5)
-                    , new ColConfig("dataType"));
+                    , ColConfig.literiaDescCol());
         }
 
         @Override

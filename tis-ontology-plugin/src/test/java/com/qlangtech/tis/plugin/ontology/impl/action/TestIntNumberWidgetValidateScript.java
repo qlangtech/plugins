@@ -26,7 +26,7 @@ import java.util.function.Function;
  * {@link IntNumberWidget#generateParamVaildateScript} 校验脚本生成链路试验（也是回归）。
  *
  * <p>把这条链路端到端钉住：widget 生成 {@code validate<FieldId>} groovy 方法 →
- * 随 {@code ActionFormPreview.Desc} 一起编译 → {@code Descriptor#createValidateMap}
+ * 随生成的 {@code XxxActionForm.Desc} 一起编译 → {@code Descriptor#createValidateMap}
  * 构造期反射注册 → {@code AttrValMap#validateWithScope} 校验期按字段名查表调用。
  *
  * <p>注册契约（{@code createValidateMap}）：恰好 4 参且参数类型 {@code ==} 精确匹配
@@ -68,7 +68,7 @@ public class TestIntNumberWidgetValidateScript {
     private Descriptor.PluginValidateResult validate(String inputVal, Descriptor<?> formDesc
             , IControlMsgHandler msgHandler) {
         String body = """
-                {"impl":"com.qlangtech.tis.plugin.ontology.impl.action.ActionFormPreview",
+                {"impl":"com.qlangtech.tis.plugin.ontology.impl.temp_validate_domain.action.TempValidateActionActionForm",
                  "vals":{"orderNum":{"_primaryVal":"%s"}}}
                 """.formatted(inputVal);
         AttrValMap attrVals = AttrValMap.parseDescribableMap(Optional.empty(), JSONObject.parseObject(body)

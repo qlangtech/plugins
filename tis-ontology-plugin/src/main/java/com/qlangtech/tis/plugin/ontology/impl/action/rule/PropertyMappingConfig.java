@@ -66,7 +66,7 @@ import java.util.Objects;
  *
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/10/11
- * @see OntologyActionRule#buildMappedValues(List, java.util.Map,java.util.Map)
+ * @see OntologyActionRule#buildMappedValues(List, java.util.Map, java.util.Map)
  */
 public class PropertyMappingConfig implements Describable<PropertyMappingConfig>,
         IPluginStore.MultiDescribleElement, MultiDescribleElementLiteria {
@@ -220,8 +220,17 @@ public class PropertyMappingConfig implements Describable<PropertyMappingConfig>
             Map<String, String> canonicalParams = java.util.Collections.emptyMap();
             String ownPrefix = StringUtils.EMPTY;
             OntologyPluginMeta pluginMeta = OntologyPluginMeta.createPluginMeta();
-            OntologyAction action = Ontology.loadActionDetail(pluginMeta.getDomain(), pluginMeta.getPluginIdVal());
-            final List<ActionType> persistedRules;
+            OntologyAction action = null;
+            if (StringUtils.isNotEmpty(pluginMeta.getPluginIdVal())) {
+                action = Ontology.loadActionDetail(pluginMeta.getDomain(), pluginMeta.getPluginIdVal());
+            }
+            List<ActionType> persistedRules = getActionTypes(action);
+            NamespaceCtx nsCtx = deriveNamespaceCtx(persistedRules, actionType.objectTypeReference);
+            return buildCandidates(cols, selected, nsCtx.canonicalParams(), nsCtx.ownPrefix());
+        }
+
+        private static List<ActionType> getActionTypes(OntologyAction action) {
+            List<ActionType> persistedRules;
             if (action == null) {
                 // 半配置状态：创建向导中 Action 尚未落盘，loadActionDetail 返回 null。按空规则列表参与
                 // 推导，绝不阻断映射表打开；并集后 refs 只剩本规则的 ref，退化为单对象类型
@@ -233,8 +242,7 @@ public class PropertyMappingConfig implements Describable<PropertyMappingConfig>
                 throw new IllegalStateException("action must be type of "
                         + DefaultOntologyAction.class.getSimpleName() + " but now is " + action.getClass().getName());
             }
-            NamespaceCtx nsCtx = deriveNamespaceCtx(persistedRules, actionType.objectTypeReference);
-            return buildCandidates(cols, selected, nsCtx.canonicalParams(), nsCtx.ownPrefix());
+            return persistedRules;
         }
 
         /**
@@ -338,8 +346,8 @@ public class PropertyMappingConfig implements Describable<PropertyMappingConfig>
             // Table 视图要求至少一列 clickable，否则 getExtractProps 抛异常。
             // source 是嵌套 Describable，Table 列会显示其 displayName。
             return Lists.newArrayList(
-                    new ColConfig("target",30).setClickable(),
-                     ColConfig.literiaDescCol());
+                    new ColConfig("target", 30).setClickable(),
+                    ColConfig.literiaDescCol());
         }
 
         @Override

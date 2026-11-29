@@ -20,13 +20,17 @@ package com.qlangtech.tis.plugin.ontology.impl.action.widget.impl;
 
 import com.alibaba.fastjson.JSONObject;
 
+import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.MemorySize;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.impl.action.ActionParameterConfig;
 import com.qlangtech.tis.plugin.ontology.impl.action.ValidateScriptBuffer;
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.UserInputWidgetType;
+
+import java.util.List;
 
 /**
  * 文件上传控件。
@@ -53,6 +57,15 @@ public class FileWidget extends UserInputWidgetType {
     @Override
     public Object getDefaultValue() {
         return null;
+    }
+
+    @Override
+    public List<UDFDesc> getLiteria() {
+        List<UDFDesc> literia = Lists.newArrayList();
+        if (this.maxSize != null) {
+            literia.add(new UDFDesc("maxSize", this.maxSize.toHumanReadableString()));
+        }
+        return literia;
     }
 
     /**

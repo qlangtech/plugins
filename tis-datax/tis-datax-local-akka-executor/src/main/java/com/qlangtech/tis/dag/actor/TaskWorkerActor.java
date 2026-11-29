@@ -218,15 +218,33 @@ public class TaskWorkerActor extends AbstractActorWithStash {
         /**
          * 同步必要的配置及tpi资源到本地
          */
-        snapshotConsumer.synchronizTpisAndConfs(this.currentTaskId, msg.getDataXName(), cacheSnaphsot);
-        // Switch to busy behavior so CancelTask can be processed
-        getContext().become(busy(replyTo));
+        try {
+            snapshotConsumer.synchronizTpisAndConfs(this.currentTaskId, msg.getDataXName(), cacheSnaphsot);
+            // Switch to busy behavior so CancelTask can be processed
+            getContext().become(busy(replyTo));
+        } catch (Throwable t) {
+            // 避免 Actor 被重启导致任务静默丢失：这里必须将异常完整记录
+            logger.error("FATAL: error occurred before task submit, taskId={}, nodeId={}, worker will NOT execute task",
+                    msg.getTaskId(), node.getNodeId(), t);
+            throw t;
+        }
+        logger.info("Task submitted to executor: taskId={}, nodeId={}, worker={}",
+                msg.getTaskId(), node.getNodeId(), getSelf().path());
 
         taskExecutor.submit(() -> {
             this.executionThread = Thread.currentThread();
             try {
                 executeTaskInternal(msg);
-
+            } catch (Throwable t) {
+                // Error 等非 Exception 类型的 Throwable 也必须记录，否则任务静默丢失
+                logger.error("Task execution crashed with Throwable: taskId={}, nodeId={}",
+                        msg.getTaskId(), node.getNodeId(), t);
+                self.tell(new TaskFinished(new NodeCompleted(msg.getTaskId(), node.getNodeId(),
+                        InstanceStatus.FAILED, "Task crashed with " + t.getClass().getName()
+                        + ": " + t.getMessage())), ActorRef.noSender());
+                return;
+            }
+            try {
                 long executionTime = System.currentTimeMillis() - startTime;
                 logger.info("Task executed successfully: instanceId={}, nodeId={}, executionTime={}ms",
                         msg.getTaskId(), node.getNodeId(), executionTime);

@@ -24,13 +24,15 @@ import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.WorkshopWidget;
+import com.qlangtech.tis.plugin.utils.InputColor;
 import com.qlangtech.tis.plugin.workshop.widget.IWorkshopWidget;
 
 /**
  * P1 Widget：标题文本（Header Text）
  * <p>
- * 渲染标题文字，支持 4 级标题、对齐方式和预设颜色选择。
- * level、alignment、color 均使用 ENUM 枚举，前端可选值固定。
+ * 渲染标题文字，支持 4 级标题、对齐方式和任意颜色（取色器）。
+ * level、alignment 使用 ENUM 枚举，前端可选值固定；color 走 {@link FormFieldType#Color}
+ * 取色器，值以 hex 颜色字符串往返（{@link InputColor} 是服务端 POJO 包装）。
  *
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/9/9
@@ -48,13 +50,13 @@ public class HeaderTextWidget extends WorkshopWidget {
     /**
      * 文本变量绑定（字符串变量，可选）
      */
-    @FormField(type = FormFieldType.SELECTABLE, ordinal = 11, validate = {Validator.require})
+    @FormField(type = FormFieldType.SELECTABLE, ordinal = 11)
     public String textVariable;
 
     /**
-     * 图标（ng-zorro 图标名，如 font-size）
+     * 图标（ng-zorro 图标名，如 font-size，可选）
      */
-    @FormField(type = FormFieldType.ENUM, ordinal = 12, validate = {Validator.require})
+    @FormField(type = FormFieldType.ENUM, ordinal = 12)
     public IEndTypeGetter.EndType icon;
 
     /**
@@ -70,10 +72,10 @@ public class HeaderTextWidget extends WorkshopWidget {
     public TextAlignment alignment;
 
     /**
-     * 文本颜色（20 种预设色，hex 色值在 .json resource 中定义）
+     * 文本颜色（取色器，hex 颜色字符串往返）
      */
-    @FormField(type = FormFieldType.ENUM, ordinal = 15)
-    public WidgetColor color;
+    @FormField(type = FormFieldType.Color, ordinal = 15)
+    public InputColor color;
 
     /**
      * 标题级别枚举
@@ -101,27 +103,6 @@ public class HeaderTextWidget extends WorkshopWidget {
         @Override
         public String shortComment() {
             return label;
-        }
-    }
-
-    /**
-     * 20 种常用颜色枚举，hex 色值在 .json resource 中定义，前端可渲染颜色预览圆点
-     */
-    public enum WidgetColor implements DescriptorUseableShortComment {
-        inherit("继承"), primary("品牌色"), red("红色"), volcano("火山橙"),
-        orange("橙色"), gold("金色"), yellow("黄色"), lime("黄绿"),
-        green("绿色"), cyan("青色"), blue("蓝色"), geekblue("靛蓝"),
-        purple("紫色"), magenta("品红"), grey("灰色"), darkGrey("深灰"),
-        black("黑色"), white("白色"), success("成功绿"), error("错误红");
-        public final String label;
-
-        WidgetColor(String label) {
-            this.label = label;
-        }
-
-        @Override
-        public String shortComment() {
-            return this.label;
         }
     }
 

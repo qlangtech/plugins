@@ -80,7 +80,7 @@ public class DefaultOntologyDomain extends OntologyDomain implements IPluginStor
         public boolean validateName(IFieldErrorHandler msgHandler, Context context, String fieldName, String value) {
             UploadPluginMeta pluginMeta = UploadPluginMeta.createPluginMeta(context);
 
-            Pair<OntologyDomain, IPluginStore<OntologyDomain>> existDoamin = OntologyDomain.load(value);
+            Pair<OntologyDomain, IPluginStore<OntologyDomain>> existDoamin = OntologyDomain.load(value, false);
             if (!pluginMeta.isUpdate() && existDoamin.getKey() != null) {
                 msgHandler.addFieldError(context, fieldName, OntologyUtils.createDuplicateError(value));
                 return false;

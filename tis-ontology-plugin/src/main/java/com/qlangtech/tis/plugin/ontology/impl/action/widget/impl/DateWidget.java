@@ -20,12 +20,17 @@ package com.qlangtech.tis.plugin.ontology.impl.action.widget.impl;
 
 import com.alibaba.fastjson.JSONObject;
 
+import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.impl.action.ActionParameterConfig;
 import com.qlangtech.tis.plugin.ontology.impl.action.ValidateScriptBuffer;
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.UserInputWidgetType;
+import org.apache.commons.lang3.StringUtils;
+
+import java.util.List;
 
 /**
  * 日期选择控件（不含时分秒）。
@@ -55,6 +60,18 @@ public class DateWidget extends UserInputWidgetType {
     @Override
     public Object getDefaultValue() {
         return defaultValue;
+    }
+
+    @Override
+    public List<UDFDesc> getLiteria() {
+        List<UDFDesc> literia = Lists.newArrayList();
+        if (StringUtils.isNotEmpty(this.defaultValue)) {
+            literia.add(new UDFDesc("dftVal", this.defaultValue));
+        }
+        if (StringUtils.isNotEmpty(this.displayFormat)) {
+            literia.add(new UDFDesc("format", this.displayFormat));
+        }
+        return literia;
     }
 
     /**

@@ -20,14 +20,18 @@ package com.qlangtech.tis.plugin.ontology.impl.action.widget.impl;
 
 import com.alibaba.citrus.turbine.Context;
 import com.alibaba.fastjson.JSONObject;
+import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.impl.action.ActionParameterConfig;
 import com.qlangtech.tis.plugin.ontology.impl.action.ValidateScriptBuffer;
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.UserInputWidgetType;
 import com.qlangtech.tis.runtime.module.misc.IControlMsgHandler;
+
+import java.util.List;
 
 /**
  * 整数输入控件。
@@ -54,6 +58,21 @@ public class IntNumberWidget extends UserInputWidgetType {
     @Override
     public Object getDefaultValue() {
         return defaultValue;
+    }
+
+    @Override
+    public List<UDFDesc> getLiteria() {
+        List<UDFDesc> literia = Lists.newArrayList();
+        if (this.defaultValue != null) {
+            literia.add(new UDFDesc("dftVal", String.valueOf(this.defaultValue)));
+        }
+        if (this.min != null) {
+            literia.add(new UDFDesc("min", String.valueOf(this.min)));
+        }
+        if (this.max != null) {
+            literia.add(new UDFDesc("max", String.valueOf(this.max)));
+        }
+        return literia;
     }
 
     /**

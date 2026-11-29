@@ -19,15 +19,18 @@
 package com.qlangtech.tis.plugin.ontology.impl.action.widget.impl;
 
 import com.alibaba.fastjson.JSONObject;
-
+import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.impl.action.ActionParameterConfig;
 import com.qlangtech.tis.plugin.ontology.impl.action.ValidateScriptBuffer;
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.UserInputWidgetType;
 
 import java.time.Duration;
+
+import java.util.List;
 
 /**
  * 时长控件（秒）。用户填的是秒数，落盘时由 {@link FormFieldType#DURATION_OF_SECOND}
@@ -56,6 +59,23 @@ public class DurationOfSecondWidget extends UserInputWidgetType {
     @Override
     public Object getDefaultValue() {
         return defaultValue == null ? null : defaultValue.toSeconds();
+    }
+
+    @Override
+    public List<UDFDesc> getLiteria() {
+        // 单位写进值里（如 "30s"）：三个 Duration 控件的 key 相同（dftVal/min/max），
+        // tuples 视图按 key 对齐渲染，不带单位会与分钟/小时控件的量级混淆
+        List<UDFDesc> literia = Lists.newArrayList();
+        if (this.defaultValue != null) {
+            literia.add(new UDFDesc("dftVal", this.defaultValue.toSeconds() + "s"));
+        }
+        if (this.min != null) {
+            literia.add(new UDFDesc("min", this.min.toSeconds() + "s"));
+        }
+        if (this.max != null) {
+            literia.add(new UDFDesc("max", this.max.toSeconds() + "s"));
+        }
+        return literia;
     }
 
     /**

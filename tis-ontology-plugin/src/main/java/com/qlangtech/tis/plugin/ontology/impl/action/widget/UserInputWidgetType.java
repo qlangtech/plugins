@@ -25,6 +25,7 @@ import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.manage.common.Option;
 import com.qlangtech.tis.plugin.IEndTypeGetter;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
+import com.qlangtech.tis.plugin.datax.transformer.PluginLiteria;
 import com.qlangtech.tis.plugin.ontology.impl.action.ActionParameterConfig;
 import com.qlangtech.tis.plugin.ontology.impl.action.ValidateScriptBuffer;
 
@@ -53,7 +54,7 @@ import java.util.Map;
  * @date 2026/10/15
  * @see com.qlangtech.tis.plugin.ontology.impl.action.PrimitiveDataType 的唯一使用方
  */
-public abstract class UserInputWidgetType implements Describable<UserInputWidgetType> {
+public abstract class UserInputWidgetType implements Describable<UserInputWidgetType>, PluginLiteria {
 
     /**
      * 本控件对应的 TIS 表单控件种类。除子类自身外，它还是下发给前端的渲染派发键。
@@ -113,6 +114,19 @@ public abstract class UserInputWidgetType implements Describable<UserInputWidget
      * 各子类必须实现：按自身配置生成运行时校验逻辑；确无取值约束的控件给出空实现并注明原因。
      */
     public abstract void generateParamVaildateScript(ValidateScriptBuffer pluginGroovySource, ActionParameterConfig paramConfig);
+
+//    /**
+//     * 本控件专属配置的行摘要（key/value 对），拼进宿主 {@code PrimitiveDataType#getLiteria}
+//     * 的 {@code type} 对之后，让用户不点开下钻表单即可看清控件配置。
+//     *
+//     * <p>基类默认空实现：无专属配置可给的控件（如 {@code InputTextWidget} 只有 placeholder）
+//     * 不输出任何对；带候选清单、默认值等专属配置的子类（如 {@code EnumWidget}）覆写追加。
+//     * 与 {@link PluginLiteria} 契约一致：不得抛异常、不得返回含 null 值的对。
+//     */
+//    @Override
+//    public List<UDFDesc> getLiteria() {
+//        return List.of();
+//    }
 //    /**
 //     * 带 {@code validators} 字段的子类共用的候选校验规则。
 //     *

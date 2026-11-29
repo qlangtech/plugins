@@ -20,12 +20,17 @@ package com.qlangtech.tis.plugin.ontology.impl.action.widget.impl;
 
 import com.alibaba.fastjson.JSONObject;
 
+import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.impl.action.ActionParameterConfig;
 import com.qlangtech.tis.plugin.ontology.impl.action.ValidateScriptBuffer;
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.UserInputWidgetType;
+import org.apache.commons.lang3.StringUtils;
+
+import java.util.List;
 
 /**
  * 密码输入控件。
@@ -52,6 +57,21 @@ public class PasswordWidget extends UserInputWidgetType {
     @Override
     public Object getDefaultValue() {
         return null;
+    }
+
+    @Override
+    public List<UDFDesc> getLiteria() {
+        List<UDFDesc> literia = Lists.newArrayList();
+        if (StringUtils.isNotEmpty(this.placeholder)) {
+            literia.add(new UDFDesc("placeholder", this.placeholder));
+        }
+        if (this.minLength != null) {
+            literia.add(new UDFDesc("minLength", String.valueOf(this.minLength)));
+        }
+        if (this.maxLength != null) {
+            literia.add(new UDFDesc("maxLength", String.valueOf(this.maxLength)));
+        }
+        return literia;
     }
 
     /**

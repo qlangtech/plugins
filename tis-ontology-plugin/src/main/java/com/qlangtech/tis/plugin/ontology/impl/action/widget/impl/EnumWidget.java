@@ -26,10 +26,14 @@ import com.qlangtech.tis.manage.common.Option;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.impl.action.ActionParameterConfig;
 import com.qlangtech.tis.plugin.ontology.impl.action.ValidateScriptBuffer;
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.UserInputWidgetType;
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.WidgetOptionConfig;
+
+import com.google.common.collect.Lists;
+import org.apache.commons.lang3.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -118,6 +122,30 @@ public class EnumWidget extends UserInputWidgetType {
     @Override
     public FormFieldType getFormFieldType() {
         return FormFieldType.ENUM;
+    }
+
+    @Override
+    public List<UDFDesc> getLiteria() {
+        List<UDFDesc> literia = Lists.newArrayList();
+        if (StringUtils.isNotEmpty(this.defaultValue)) {
+            literia.add(new UDFDesc("dftVal", this.defaultValue));
+        }
+        if (this.showStyle != null) {
+            literia.add(new UDFDesc("showStyle", this.showStyle.val));
+        }
+        if (options != null && !options.isEmpty()) {
+            // 候选表逐条 label(val)，label 与 val 相同（或 label 留空回落 val）时只写一个，避免重复
+            List<String> candidates = new ArrayList<>(this.options.size());
+            for (WidgetOptionConfig cfg : this.options) {
+                if (cfg == null) {
+                    continue;
+                }
+                String label = StringUtils.defaultIfBlank(cfg.label, cfg.val);
+                candidates.add(StringUtils.equals(label, cfg.val) ? cfg.val : label + "(" + cfg.val + ")");
+            }
+            literia.add(new UDFDesc("options", String.join("、", candidates)));
+        }
+        return literia;
     }
 
     @Override

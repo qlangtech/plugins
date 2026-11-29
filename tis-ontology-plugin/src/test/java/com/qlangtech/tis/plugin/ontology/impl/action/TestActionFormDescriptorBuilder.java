@@ -22,7 +22,8 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * 运行时扁平表单（{@code ActionFormPreview}）的执行链路回归测试。
+ * 运行时扁平表单（按 domain + actionName 参数化生成的 {@code XxxActionForm}）的执行链路
+ * 回归测试。
  *
  * <p>生成类不在 Sezpoz 编译期索引里，{@code TIS.get().getDescriptor(impl)} 永远反查不到，
  * 因此执行期必须「由调用方显式传入 descriptor」（{@link AttrValMap#parseDescribableMap(Optional,
@@ -59,7 +60,8 @@ public class TestActionFormDescriptorBuilder {
 
         Descriptor<?> formDesc = ActionFormDescriptorBuilder.buildDescriptor(meta, params);
         Assert.assertNotNull("descriptor must be built", formDesc);
-        Assert.assertEquals(ActionFormDescriptorBuilder.class.getPackageName() + ".ActionFormPreview",
+        Assert.assertEquals(
+                "com.qlangtech.tis.plugin.ontology.impl.temp_exec_domain.action.TempActionActionForm",
                 formDesc.getId());
 
 
@@ -70,7 +72,7 @@ public class TestActionFormDescriptorBuilder {
 
         //
         JSONObject body = JSONObject.parseObject("""
-                {"impl":"com.qlangtech.tis.plugin.ontology.impl.action.ActionFormPreview",
+                {"impl":"com.qlangtech.tis.plugin.ontology.impl.temp_exec_domain.action.TempActionActionForm",
                  "vals":{"newPriority":{"_primaryVal":"P1"}}}
                 """);
 
@@ -86,9 +88,37 @@ public class TestActionFormDescriptorBuilder {
 
         Describable<?> instance = result.newInstance();
         Assert.assertNotNull(instance);
-        Assert.assertEquals("com.qlangtech.tis.plugin.ontology.impl.action.ActionFormPreview",
+        Assert.assertEquals(
+                "com.qlangtech.tis.plugin.ontology.impl.temp_exec_domain.action.TempActionActionForm",
                 instance.getClass().getName());
         Assert.assertEquals("P1", instance.getClass().getField("newPriority").get(instance));
         Assert.assertNotNull("生成的类必须有自带 descriptor 兜底", instance.getDescriptor());
+    }
+
+    /**
+     * 生成类命名契约：包名 = {@code …impl.<domain>.action}，类名 = PascalCase(actionName)
+     * + {@code ActionForm}。{@code Validator.identity} 允许连字符与数字开头，
+     * 清洗规则一并钉住。
+     */
+    @Test
+    public void testFormClassNameDerivation() {
+        Assert.assertEquals(
+                "com.qlangtech.tis.plugin.ontology.impl.order.action.ChartxyDailyReportCreateActionForm",
+                ActionFormDescriptorBuilder.resolveFormClassName("order", "chartxy_daily_report_create"));
+        // 连字符与下划线同为分隔符
+        Assert.assertEquals("ChartxyDailyReportCreateActionForm"
+                , ActionFormDescriptorBuilder.resolveClassName("chartxy-daily_report-create"));
+        // 混用大小写的段只抬首字母，其余保持原样
+        Assert.assertEquals("MyReportActionForm", ActionFormDescriptorBuilder.resolveClassName("myReport"));
+        // domain / actionName 数字开头（identity 校验器允许）补前缀兜底成合法 Java 标识符
+        Assert.assertEquals(
+                "com.qlangtech.tis.plugin.ontology.impl._2026domain.action.Action2026ReportActionForm",
+                ActionFormDescriptorBuilder.resolveFormClassName("2026domain", "2026_report"));
+        try {
+            ActionFormDescriptorBuilder.resolveClassName("");
+            Assert.fail("空 actionName 必须拒绝");
+        } catch (IllegalArgumentException e) {
+            // expected
+        }
     }
 }

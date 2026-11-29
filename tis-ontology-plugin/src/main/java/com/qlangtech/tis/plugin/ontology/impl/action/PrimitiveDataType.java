@@ -18,12 +18,16 @@
 
 package com.qlangtech.tis.plugin.ontology.impl.action;
 
+import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.UserInputWidgetType;
+
+import java.util.List;
 
 /**
  * 基本数据类型（primitive types）参数配置。
@@ -72,6 +76,19 @@ public class PrimitiveDataType extends ActionParameterDataType {
             return;
         }
         widgetType.generateParamVaildateScript(pluginGroovySource,paramConfig);
+    }
+
+    @Override
+    public List<UDFDesc> getLiteria() {
+        List<UDFDesc> literia = Lists.newArrayList(
+                new UDFDesc("type", this.getTypeIdentifier()));
+        if (this.widgetType != null) {
+            literia.add(new UDFDesc("required", String.valueOf(!Boolean.FALSE.equals(this.required))));
+            // 控件专属配置（如 EnumWidget 的 dftVal/showStyle/options）由 widget 自己输出，
+            // 拼在其后，前端 tuples 视图按 key 对齐渲染
+            literia.addAll(this.widgetType.getLiteria());
+        }
+        return literia;
     }
 
     @TISExtension

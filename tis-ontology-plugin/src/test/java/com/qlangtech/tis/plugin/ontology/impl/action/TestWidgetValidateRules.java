@@ -40,7 +40,7 @@ import java.util.function.Function;
 
 /**
  * 各 {@link UserInputWidgetType} 派生控件校验规则生成的端到端回归：
- * widget 生成 {@code validate<FieldId>} groovy 方法 → 随 {@code ActionFormPreview.Desc}
+ * widget 生成 {@code validate<FieldId>} groovy 方法 → 随生成的 {@code XxxActionForm.Desc}
  * 编译 → {@code Descriptor#createValidateMap} 注册 → STRICT 校验生效。
  *
  * <p>覆盖三类生成物：边界类（Password/Decimal/Duration/MemorySize）、格式类
@@ -79,7 +79,7 @@ public class TestWidgetValidateRules {
     private Descriptor.PluginValidateResult validate(String inputVal, Descriptor<?> formDesc
             , IControlMsgHandler msgHandler) {
         String body = """
-                {"impl":"com.qlangtech.tis.plugin.ontology.impl.action.ActionFormPreview",
+                {"impl":"com.qlangtech.tis.plugin.ontology.impl.temp_rules_domain.action.TempRulesActionActionForm",
                  "vals":{"orderNum":{"_primaryVal":"%s"}}}
                 """.formatted(inputVal);
         AttrValMap attrVals = AttrValMap.parseDescribableMap(Optional.empty(), JSONObject.parseObject(body)

@@ -22,7 +22,7 @@ import com.alibaba.fastjson.JSONObject;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.qlangtech.tis.extension.Descriptor;
-import com.qlangtech.tis.extension.util.GroovyShellUtil;
+import com.qlangtech.tis.extension.util.GroovyFormDescriptorCompiler;
 import com.qlangtech.tis.extension.util.PluginExtraProps;
 import com.qlangtech.tis.plugin.ontology.Ontology;
 import com.qlangtech.tis.plugin.ontology.OntologyDomain;
@@ -30,6 +30,7 @@ import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
 import com.qlangtech.tis.util.DefaultDescriptorsJSON;
 import com.qlangtech.tis.util.DescriptorsMeta;
 import org.apache.commons.collections.CollectionUtils;
+import org.apache.commons.lang3.StringUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -49,6 +50,9 @@ import java.util.concurrent.TimeUnit;
  * 构造器强制要求真实 {@link java.lang.reflect.Field}（且字段必须是 public 非 static），
  * 纯 Java 运行时拼不出可序列化的 PropertyType；groovy 是现成的生成器。
  *
+ * <p>生成类的包名 / 类名按 domain + actionName 参数化（见 {@link #resolveFormClassName}），
+ * 每个 Action 一类，避免不同 Action 的运行时表单 impl 相互撞车。
+ *
  * <p>三个使用场景（同一套「参数池 → 字段元数据 → groovy 源码 + 注入 extra-props」推导）：
  * <ol>
  *   <li><b>预览</b>{@link #build}：内存编译不落盘，结果按内容哈希缓存，同结构重复请求 O(1)；</li>
@@ -67,11 +71,16 @@ public final class ActionFormDescriptorBuilder {
     public static final String KEY_FORM_SUB_DIR = "form";
 
     /**
-     * 生成的 groovy 类名固定，避免频繁触发时元空间累积（同名类 {@code setClassCacheEntry} 覆盖）。
+     * 生成 groovy 类的包名三段式：{@code com.qlangtech.tis.plugin.ontology.impl.<domain>.action}。
      */
-    private static final String CLASS_NAME = "ActionFormPreview";
+    private static final String PKG_NAMESPACE_PREFIX = "com.qlangtech.tis.plugin.ontology.impl.";
+    private static final String PKG_ACTION_SEGMENT = "action";
+
+    /**
+     * 生成类名后缀：类名 = PascalCase(actionName) + {@code ActionForm}。
+     */
+    private static final String CLASS_NAME_SUFFIX = "ActionForm";
     private static final String DESC_CLASS_NAME = "Desc";
-    private static final String PKG = "com.qlangtech.tis.plugin.ontology.impl.action";
 
     /**
      * 预览结果的 content-hash 缓存：只有参数「结构」变化时才重新编译。
@@ -119,12 +128,16 @@ public final class ActionFormDescriptorBuilder {
      * 保存入口：把 groovy 源码与描述 JSON 落盘到
      * {@code <cfgRoot>/ontology/<domain>/action-type/form/<actionName>.groovy|.json}。
      *
+     * <p>actionName 取 {@code paramMeta.getPluginIdVal()}（调用方保存前已回填，见
+     * {@code ActionParameters#save}），与生成类名共用同一推导，杜绝「文件名与类名错位」。
+     *
      * <p>执行期（{@link #loadFromDisk}）读这两个文件即可还原 Descriptor，不再解析参数池。
      */
-    public static void writeToDisk(OntologyPluginMeta paramMeta, ActionParameters params, String domain, String actionName) throws Exception {
+    public static void writeToDisk(OntologyPluginMeta paramMeta, ActionParameters params) throws Exception {
         BuildResult result = buildUncached(paramMeta, params);
+        String actionName = paramMeta.getPluginIdVal();
         java.io.File formDir = Ontology.OntologyEnum.Action.storeKeyGetter
-                .getAssistRootDir(domain, Optional.of(KEY_FORM_SUB_DIR));
+                .getAssistRootDir(paramMeta.getDomain(), Optional.of(KEY_FORM_SUB_DIR));
         if (!formDir.exists() && !formDir.mkdirs()) {
             throw new IllegalStateException("can not create dir:" + formDir.getAbsolutePath());
         }
@@ -149,7 +162,7 @@ public final class ActionFormDescriptorBuilder {
         String extraPropsJson = Files.exists(jsonPath)
                 ? Files.readString(jsonPath, StandardCharsets.UTF_8) : "{}";
 
-        Descriptor<?> descriptor = compileDescriptor(groovySource);
+        Descriptor<?> descriptor = compileDescriptor(GroovyClassRef.of(domain, actionName), groovySource);
         injectExtraProps(descriptor, extraPropsJson);
         return serialize(descriptor);
     }
@@ -163,10 +176,11 @@ public final class ActionFormDescriptorBuilder {
      */
     private static BuildResult buildUncached(OntologyPluginMeta paramMeta, ActionParameters params) {
         List<ActionParameterConfig> parameters = nonNullParameters(params);
-        String groovySource = generateGroovySource(paramMeta, parameters);
+        GroovyClassRef classRef = GroovyClassRef.of(paramMeta);
+        String groovySource = generateGroovySource(paramMeta, classRef, parameters);
         String extraPropsJson = generateExtraPropsJson(parameters);
 
-        Descriptor<?> descriptor = compileDescriptor(groovySource);
+        Descriptor<?> descriptor = compileDescriptor(classRef, groovySource);
         // descriptor.getPropertyTypes(false);
         injectExtraProps(descriptor, extraPropsJson);
         DescriptorsMeta meta = serialize(descriptor);
@@ -182,14 +196,15 @@ public final class ActionFormDescriptorBuilder {
 
     /**
      * 生成 groovy 源码。字段名直接取 parameterId（已由 identity_strict 约束为合法标识符），
-     * 显示名由注入的 label 承载。
+     * 显示名由注入的 label 承载；包名与类名由 {@code classRef}（domain + actionName）决定。
      */
-    private static String generateGroovySource(OntologyPluginMeta paramMeta, List<ActionParameterConfig> parameters) {
+    private static String generateGroovySource(OntologyPluginMeta paramMeta, GroovyClassRef classRef,
+                                               List<ActionParameterConfig> parameters) {
         if (CollectionUtils.isEmpty(parameters)) {
             throw new IllegalArgumentException("parameters can not be be empty");
         }
         StringBuilder sb = new StringBuilder(512);
-        sb.append("package ").append(PKG).append("\n\n");
+        sb.append("package ").append(classRef.pkg()).append("\n\n");
         sb.append("import com.qlangtech.tis.extension.Describable\n");
         sb.append("import com.qlangtech.tis.extension.Descriptor\n");
         sb.append("import com.qlangtech.tis.plugin.annotation.FormField\n");
@@ -200,7 +215,8 @@ public final class ActionFormDescriptorBuilder {
         sb.append("import com.qlangtech.tis.runtime.module.misc.IFieldErrorHandler\n");
         sb.append("import java.util.List\n");
         sb.append("import java.util.Map\n\n");
-        sb.append("class ").append(CLASS_NAME).append(" implements Describable<").append(CLASS_NAME).append("> {\n\n");
+        sb.append("class ").append(classRef.className()).append(" implements Describable<")
+                .append(classRef.className()).append("> {\n\n");
 
 
         for (ActionParameterConfig param : parameters) {
@@ -221,7 +237,7 @@ public final class ActionFormDescriptorBuilder {
         sb.append("    }\n\n");
 
         sb.append("    static class ").append(DESC_CLASS_NAME).append(" extends Descriptor<")
-                .append(CLASS_NAME).append("> {\n\n");
+                .append(classRef.className()).append("> {\n\n");
         sb.append("        String getDisplayName() {\n");
         sb.append("            return 'Action_Form_Preview'\n");
         sb.append("        }\n\n");
@@ -270,35 +286,19 @@ public final class ActionFormDescriptorBuilder {
 
     /**
      * 编译 groovy 源码并反射取出嵌套的 {@code Desc} descriptor 实例。
+     * 实现已下沉到核心层 {@link GroovyFormDescriptorCompiler}（resolver 还原动态表单时共用同一套）。
      */
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private static Descriptor<?> compileDescriptor(String groovySource) {
-        GroovyShellUtil.loadMyClass(CLASS_NAME, groovySource);
-        Class<?> groovyClass = GroovyShellUtil.loadClass(PKG, CLASS_NAME);
-        for (Class<?> nested : groovyClass.getDeclaredClasses()) {
-            if (Descriptor.class.isAssignableFrom(nested)) {
-                try {
-                    return (Descriptor<?>) nested.getDeclaredConstructor().newInstance();
-                } catch (ReflectiveOperationException e) {
-                    throw new IllegalStateException("can not instantiate nested descriptor:" + nested.getName(), e);
-                }
-            }
-        }
-        throw new IllegalStateException("nested descriptor not found in:" + groovyClass.getName());
+    private static Descriptor<?> compileDescriptor(GroovyClassRef classRef, String groovySource) {
+        return GroovyFormDescriptorCompiler.compile(classRef.pkg() + "." + classRef.className(), groovySource);
     }
 
     /**
      * 把描述 JSON 回灌进 {@code fieldExtraDescs}，从而合并进最终序列化结果。
+     * 实现已下沉到核心层 {@link GroovyFormDescriptorCompiler}（resolver 还原动态表单时共用同一套）。
      */
     private static void injectExtraProps(Descriptor<?> descriptor, String extraPropsJson) {
-        JSONObject root = JSONObject.parseObject(extraPropsJson);
-        for (Map.Entry<String, Object> entry : root.entrySet()) {
-            // 与 PluginExtraProps#parseExtraProps 的内层循环同构：每个字段的原始 JSONObject 原样包成 Props，
-            // 所有 key（label/dftVal/help/enum/…）原样保留 —— 后续在 json 里新增 key 无需改这里。
-            // 刻意不走 addFieldDescriptor：它只挑 dftVal/label/disabled/readonly/enum 这几个 key，会丢弃其余属性。
-            descriptor.fieldExtraDescs.put(entry.getKey(),
-                    new PluginExtraProps.Props((JSONObject) entry.getValue()));
-        }
+        GroovyFormDescriptorCompiler.injectExtraProps(descriptor, extraPropsJson);
     }
 
     /**
@@ -314,12 +314,64 @@ public final class ActionFormDescriptorBuilder {
     // ---------------------------------------------------------------------
 
     /**
+     * 生成 groovy 类的包名：{@code com.qlangtech.tis.plugin.ontology.impl.<domain>.action}。
+     *
+     * <p>domain 名受 {@code Validator.identity_strict}（{@code [A-Z\da-z_]+}）约束，唯一非法
+     * 形态是数字开头（Java 包名段不允许），这里补 {@code _} 前缀兜底。
+     */
+    public static String resolvePackageName(String domain) {
+        if (StringUtils.isEmpty(domain)) {
+            throw new IllegalArgumentException("domain can not be empty");
+        }
+        String segment = Character.isDigit(domain.charAt(0)) ? "_" + domain : domain;
+        return PKG_NAMESPACE_PREFIX + segment + "." + PKG_ACTION_SEGMENT;
+    }
+
+    /**
+     * 生成 groovy 类名：actionName 按下划线 / 连字符逐段首字母大写拼成 PascalCase，
+     * 再追加 {@code ActionForm} 后缀。例如 {@code chartxy_daily_report_create} →
+     * {@code ChartxyDailyReportCreateActionForm}。
+     *
+     * <p>Action 名只受 {@code Validator.identity}（{@code [A-Z\da-z_\-]+}）约束，
+     * 连字符与数字开头都是合法形态 —— 前者按分隔符切分清洗，后者补 {@code Action} 前缀，
+     * 保证产物恒为合法 Java 类名。同域内 Action 名已由重名校验按 ignoreCase 查重，
+     * 这里不再处理 PascalCase 归并后的理论撞名。
+     */
+    public static String resolveClassName(String actionName) {
+        if (StringUtils.isEmpty(actionName)) {
+            throw new IllegalArgumentException("actionName can not be empty");
+        }
+        StringBuilder pascal = new StringBuilder(actionName.length());
+        for (String segment : actionName.split("[^A-Za-z0-9]+")) {
+            if (segment.isEmpty()) {
+                continue;
+            }
+            pascal.append(Character.toUpperCase(segment.charAt(0))).append(segment, 1, segment.length());
+        }
+        if (pascal.length() == 0) {
+            throw new IllegalArgumentException("can not derive class name from actionName:" + actionName);
+        }
+        if (Character.isDigit(pascal.charAt(0))) {
+            pascal.insert(0, "Action");
+        }
+        return pascal.append(CLASS_NAME_SUFFIX).toString();
+    }
+
+    /**
+     * 生成 groovy 类的完整路径（即运行时表单插件 impl），如
+     * {@code com.qlangtech.tis.plugin.ontology.impl.order.action.ChartxyDailyReportCreateActionForm}。
+     */
+    public static String resolveFormClassName(String domain, String actionName) {
+        return resolvePackageName(domain) + "." + resolveClassName(actionName);
+    }
+
+    /**
      * 内容哈希：groovy 源码 + 描述 JSON 的 SHA-256，是预览缓存的 key。
      */
     private static String contentHash(OntologyPluginMeta paramMeta, ActionParameters params) {
         // 哈希只需 groovy 源码 + 描述 JSON，不必真编译；但复用推导能保证 key 与产物严格一致。
         List<ActionParameterConfig> parameters = nonNullParameters(params);
-        String src = generateGroovySource(paramMeta, parameters);
+        String src = generateGroovySource(paramMeta, GroovyClassRef.of(paramMeta), parameters);
         String json = generateExtraPropsJson(parameters);
         return sha256(src + '\n' + json);
     }
@@ -343,5 +395,25 @@ public final class ActionFormDescriptorBuilder {
      */
     private record BuildResult(String groovySource, String extraPropsJson, DescriptorsMeta meta,
                                Descriptor<?> descriptor) {
+    }
+
+    /**
+     * 生成 groovy 类的坐标（包名 + 类名）。
+     *
+     * <p>类名按 Action 参数化：每个 Action 一类，impl（{@code Descriptor#getId()} 即本坐标
+     * 的 FQCN）全局唯一，避免不同 Action 的运行时表单提交 impl 相互撞车。同一 Action 反复
+     * 重编译仍是同名类，{@code setClassCacheEntry} 覆盖同一缓存槽位，不累积。
+     *
+     * <p>生成、编译、落盘、回读四处必须共用同一推导，这里收敛两个工厂防错位。
+     */
+    private record GroovyClassRef(String pkg, String className) {
+
+        static GroovyClassRef of(OntologyPluginMeta paramMeta) {
+            return of(paramMeta.getDomain(), paramMeta.getPluginIdVal());
+        }
+
+        static GroovyClassRef of(String domain, String actionName) {
+            return new GroovyClassRef(resolvePackageName(domain), resolveClassName(actionName));
+        }
     }
 }

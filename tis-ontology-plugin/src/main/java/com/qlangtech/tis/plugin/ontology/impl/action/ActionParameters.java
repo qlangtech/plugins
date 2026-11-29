@@ -22,7 +22,6 @@ import com.alibaba.citrus.turbine.Context;
 import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.OneStepOfMultiSteps;
 import com.qlangtech.tis.extension.TISExtension;
-import com.qlangtech.tis.extension.impl.XmlFile;
 import com.qlangtech.tis.plugin.IPluginStore;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
@@ -31,7 +30,6 @@ import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
 import com.qlangtech.tis.util.IPluginContext;
 import org.apache.commons.lang3.StringUtils;
 
-import java.io.File;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -125,9 +123,16 @@ public class ActionParameters extends OneStepOfMultiSteps {
     private static final ActionParamStoreGetter ACTION_PARAM_STORE_GETTER = new ActionParamStoreGetter();
 
     private static IPluginStore<?> getActionParamsStore(OntologyPluginMeta pluginMeta) {
+        // subModule 只传目录「params」：文件名由 BaiscAssistStoreGetter 匿名 Key 的
+        // getFileName()（取 meta.pluginIdVal，即 Action 名）+ getPluginFileName（补 .xml
+        // 后缀）负责，最终合成 <domainDir>/action-type/params/<actionName>.xml 单层文件。
+        // 此前在这里追加过「/<actionName>.xml」，而 Key 内部又会补一次 .xml，结果落成
+        // params/<actionName>.xml/<actionName>.xml 双层嵌套——读写共用同一错误路径时
+        // round-trip 不报错，但 loadAll 枚举 params/ 目录看不到文件、lastModified
+        // 时间戳也写进内层目录，静默偏离同族 store 的落盘形态。
         IPluginStore<?> paramsStore
                 = ACTION_PARAM_STORE_GETTER.getPluginStore(pluginMeta
-                , Optional.of(ActionParameterConfig.KEY_ONTOLOGY_ACTION_PARAMS + File.separator + pluginMeta.getPluginIdVal() + XmlFile.KEY_XML_DOT_EXTENSION));
+                , Optional.of(ActionParameterConfig.KEY_ONTOLOGY_ACTION_PARAMS));
         return paramsStore;
     }
 
@@ -218,8 +223,7 @@ public class ActionParameters extends OneStepOfMultiSteps {
         // （form/<actionName>.groovy|.json）写到磁盘，执行期可 loadFromDisk 还原。
         // 先写表单再落参数池：参数名/order 等不合法时在持久化之前就失败，避免只落下半份配置。
         try {
-            ActionFormDescriptorBuilder.writeToDisk(pluginMeta, this,
-                    pluginMeta.getDomain(), actionName);
+            ActionFormDescriptorBuilder.writeToDisk(pluginMeta, this);
         } catch (Exception e) {
             throw new IllegalStateException("persist action form failed, action:" + actionName, e);
         }

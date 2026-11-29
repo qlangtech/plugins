@@ -23,6 +23,9 @@ import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
+
+import java.util.List;
 
 /**
  * 对象引用类型参数配置。
@@ -53,6 +56,11 @@ public class ObjectReferenceDataType extends ActionParameterDataType {
     @Override
     public void generateParamVaildateScript(ValidateScriptBuffer pluginGroovySource, ActionParameterConfig paramConfig) {
 
+    }
+
+    @Override
+    public List<UDFDesc> getLiteria() {
+        return List.of(new UDFDesc("type", this.getTypeIdentifier()));
     }
 
     @TISExtension

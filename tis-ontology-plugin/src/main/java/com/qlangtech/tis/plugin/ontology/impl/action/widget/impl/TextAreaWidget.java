@@ -20,16 +20,19 @@ package com.qlangtech.tis.plugin.ontology.impl.action.widget.impl;
 
 import com.alibaba.fastjson.JSONObject;
 
+import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.TextAreaContentMode;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.impl.action.ActionParameterConfig;
 import com.qlangtech.tis.plugin.ontology.impl.action.ValidateScriptBuffer;
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.UserInputWidgetType;
 import org.apache.commons.lang3.StringUtils;
 
+import java.util.List;
 import java.util.Objects;
 
 import static com.qlangtech.tis.extension.util.PluginExtraProps.KEY_PLACEHOLDER_PROP;
@@ -68,6 +71,24 @@ public class TextAreaWidget extends UserInputWidgetType {
         return defaultValue;
     }
 
+    @Override
+    public List<UDFDesc> getLiteria() {
+        List<UDFDesc> literia = Lists.newArrayList();
+        if (StringUtils.isNotEmpty(this.defaultValue)) {
+            literia.add(new UDFDesc("dftVal", this.defaultValue));
+        }
+        if (StringUtils.isNotEmpty(this.placeholder)) {
+            literia.add(new UDFDesc("placeholder", this.placeholder));
+        }
+        if (this.rows != null) {
+            literia.add(new UDFDesc("rows", String.valueOf(this.rows)));
+        }
+        if (this.contentMode != null) {
+            literia.add(new UDFDesc("contentMode", this.contentMode.name()));
+        }
+        return literia;
+    }
+
     /**
      * 无运行时取值约束：{@code rows}/{@code contentMode} 是展示形态配置，不构成取值合法性
      * 边界（内容是否为合法 JSON/XML 等属于业务层校验，不在生成期铺开），故不生成校验方法。
@@ -82,8 +103,9 @@ public class TextAreaWidget extends UserInputWidgetType {
             fieldJson.put(KEY_PLACEHOLDER_PROP, this.placeholder);
         }
         fieldJson.put("rows", rows != null ? rows : 3);
-        fieldJson.put("mode", Objects.requireNonNull(contentMode, "contentMode can not be null").codeMirrorToken);
-        fieldJson.put("style", "codemirror");
+        Objects.requireNonNull(contentMode, "contentMode can not be null").setStyle(fieldJson);
+//        fieldJson.put("mode", Objects.requireNonNull(contentMode, "contentMode can not be null").codeMirrorToken);
+//        fieldJson.put("style", "codemirror");
     }
 
     @TISExtension
@@ -92,6 +114,7 @@ public class TextAreaWidget extends UserInputWidgetType {
         public DftDescriptor() {
             super();
             //this.registerSelectOptions(KEY_VALIDATORS, UserInputWidgetType::validatorOptions);
+
         }
 
         @Override

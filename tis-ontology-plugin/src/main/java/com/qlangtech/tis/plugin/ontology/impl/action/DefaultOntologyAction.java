@@ -435,7 +435,8 @@ public class DefaultOntologyAction extends OntologyAction {
                     /**
                      * 在review模式下执行action
                      */
-                    // 执行用户填写的表单内容。预览表单是运行时生成的 ActionFormPreview，
+                    // 执行用户填写的表单内容。预览表单是运行时按 domain+actionName 生成的
+                    // ActionForm（如 ChartxyDailyReportCreateActionForm），
                     // 不在 Sezpoz 扩展索引里，不能按 impl 全局反查 descriptor，
                     // 须由当前 Action 已持久化的参数池现场生成。
                     JSONObject post = pluginContext.getJSONPostContent();
@@ -797,7 +798,7 @@ public class DefaultOntologyAction extends OntologyAction {
             if (!validateResult.isValid()) {
                 return;
             }
-            // 一次性解析出表单实例，各条规则共用：ActionFormPreview 是运行时临时对象，
+            // 一次性解析出表单实例，各条规则共用：生成的 ActionForm 是运行时临时对象，
             // 但每条规则都会各自遍历其属性，重复 newInstance 代价高且可能不一致。
             Describable<?> previewInstance = validateResult.newInstance();
             // 多对象类型 Action 的字段名带 <对象类型>_ 前缀，只有带上「本 Action 全部对象类型」

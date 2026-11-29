@@ -227,12 +227,39 @@ public abstract class MySQLDataSourceFactory extends BasicDataSourceFactory impl
                     @Override
                     public DataType varcharType(DataType type) {
                         if (type.getColumnSize() < 1) {
+                            if (isSpatialTypeName(type.typeName)) {
+                                // mysql 空间类型（POINT/LINESTRING/POLYGON/...）在 DatabaseMetaData 中返回
+                                // DATA_TYPE=1111(OTHER)、COLUMN_SIZE=0，落入 default 分支到此。
+                                // 必须修正为 BINARY 走字节通道（读侧 getBytes / 写侧 setBytes），
+                                // 否则按 String 通道在 server-prepared statement 下会被 MySQL 拒收
+                                // （Data truncation: Cannot get geometry object ...）
+                                return DataType.create(Types.BINARY, type.typeName, type.getColumnSize());
+                            }
                             // 数据库中如果是json类型的，colSize会是0，在这里需要将它修正一下
                             DataType n = DataType.create(Types.VARCHAR, type.typeName, 2000);
                             n.setDecimalDigits(type.getDecimalDigits());
                             return n;
                         }
                         return null;
+                    }
+
+                    private boolean isSpatialTypeName(String typeName) {
+                        if (typeName == null) {
+                            return false;
+                        }
+                        switch (typeName.toUpperCase()) {
+                            case "GEOMETRY":
+                            case "POINT":
+                            case "LINESTRING":
+                            case "POLYGON":
+                            case "MULTIPOINT":
+                            case "MULTILINESTRING":
+                            case "MULTIPOLYGON":
+                            case "GEOMETRYCOLLECTION":
+                                return true;
+                            default:
+                                return false;
+                        }
                     }
                 });
                 return fixType != null ? fixType : type;

@@ -19,14 +19,17 @@
 package com.qlangtech.tis.plugin.ontology.impl.action.widget.impl;
 
 import com.alibaba.fastjson.JSONObject;
-
+import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.MemorySize;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.impl.action.ActionParameterConfig;
 import com.qlangtech.tis.plugin.ontology.impl.action.ValidateScriptBuffer;
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.UserInputWidgetType;
+
+import java.util.List;
 
 /**
  * 内存大小控件（KiB）。用户填的是 KiB 数，落盘时由
@@ -54,6 +57,23 @@ public class MemorySizeOfKibiWidget extends UserInputWidgetType {
     @Override
     public Object getDefaultValue() {
         return defaultValue == null ? null : defaultValue.getKibiBytes();
+    }
+
+    @Override
+    public List<UDFDesc> getLiteria() {
+        // 单位写进值里（如 "1024KiB"）：三个 MemorySize 控件的 key 相同（dftVal/min/max），
+        // tuples 视图按 key 对齐渲染，不带单位会与其他内存控件的量级混淆
+        List<UDFDesc> literia = Lists.newArrayList();
+        if (this.defaultValue != null) {
+            literia.add(new UDFDesc("dftVal", this.defaultValue.getKibiBytes() + "KiB"));
+        }
+        if (this.min != null) {
+            literia.add(new UDFDesc("min", this.min.getKibiBytes() + "KiB"));
+        }
+        if (this.max != null) {
+            literia.add(new UDFDesc("max", this.max.getKibiBytes() + "KiB"));
+        }
+        return literia;
     }
 
     /**

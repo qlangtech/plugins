@@ -14,6 +14,7 @@ import com.qlangtech.tis.plugin.IdentityName;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.ontology.Ontology;
 import com.qlangtech.tis.plugin.ontology.OntologyDomain;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
 import com.qlangtech.tis.plugin.ontology.workshop.WorkshopModule;
@@ -156,7 +157,9 @@ public abstract class WorkshopVariable implements Describable<WorkshopVariable>,
     public static final HeteroEnum<WorkshopVariable> workshopVariable //
             = new HeteroEnum<WorkshopVariable>(//
             WorkshopVariable.class, //
-            "workshop_variable", "workshop variablies", Selectable.Multi, false) {
+            Ontology.KEY_ONTOLOGY_WORKSHOP_VARIABLE, "workshop variablies", Selectable.Multi, false) {
+
+
         @Override
         public Optional<IPluginStore<WorkshopVariable>> pluginStore(
                 IPluginContext pluginContext, UploadPluginMeta pluginMeta, List<Descriptor.ParseDescribable<?>> dlist) {

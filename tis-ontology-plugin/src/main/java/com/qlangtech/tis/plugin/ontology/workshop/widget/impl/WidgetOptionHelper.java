@@ -7,6 +7,7 @@ import com.qlangtech.tis.extension.util.PluginExtraProps;
 import com.qlangtech.tis.manage.common.Option;
 import com.qlangtech.tis.manage.common.OptionWithEndType;
 import com.qlangtech.tis.plugin.IdentityName;
+import com.qlangtech.tis.plugin.ds.DBIdentity;
 import com.qlangtech.tis.plugin.ontology.Ontology;
 import com.qlangtech.tis.plugin.ontology.OntologyAction;
 import com.qlangtech.tis.plugin.ontology.OntologyDomain;
@@ -285,27 +286,30 @@ public class WidgetOptionHelper {
      */
     private static PluginExtraProps.FieldRefCreator createVariableCreator(Set<VariableType> accepted) {
         PluginExtraProps.FieldRefCreator creator = new PluginExtraProps.FieldRefCreator();
-      //  creator.setLabel("配置");
+        //  creator.setLabel("配置");
         creator.setAssistType(PluginExtraProps.RouterAssistType.paramCfg);
 
 
         DescriptorExtensionList<WorkshopVariable, Descriptor<WorkshopVariable>> variableDesc
                 = TIS.get().getDescriptorList(WorkshopVariable.class);
         OntologyPluginMeta meta = OntologyPluginMeta.createPluginMeta();
+        UploadPluginMeta metaDelegate = meta.getDelegate();
         for (Descriptor<WorkshopVariable> d : variableDesc) {
             if (!(d instanceof WorkshopVariable.BasicDescriptor desc)) {
                 throw new IllegalStateException("variable desc must be " + WorkshopVariable.BasicDescriptor.class);
             }
             if (accepted.contains(desc.getVariableType())) {
                 PluginExtraProps.CandidatePlugin candidatePlugin = new PluginExtraProps.CandidatePlugin(
-                        desc.getDisplayName(), Optional.empty(), WorkshopVariable.workshopVariable.identity);
+                        desc.getDisplayName(), Optional.empty(), WorkshopVariable.workshopVariable.identity, false);
+
                 if (StringUtils.isEmpty(meta.getDomain())) {
                     throw new IllegalStateException("domain can not be empty");
                 }
-                if (StringUtils.isEmpty(meta.getDelegate().getExtraParam(OntologyDomain.KEY_WORKSHOP))) {
+                if (StringUtils.isEmpty(metaDelegate.getExtraParam(OntologyDomain.KEY_WORKSHOP))) {
                     throw new IllegalStateException("workshop can not be empty");
                 }
-                candidatePlugin.setExtraParam(meta.getDelegate().serialExtraParams());
+                metaDelegate.putExtraParams(DBIdentity.KEY_UPDATE, String.valueOf(false));
+                candidatePlugin.setExtraParam(metaDelegate.serialExtraParams());
                 creator.addCandidatePlugin(candidatePlugin);
             }
         }

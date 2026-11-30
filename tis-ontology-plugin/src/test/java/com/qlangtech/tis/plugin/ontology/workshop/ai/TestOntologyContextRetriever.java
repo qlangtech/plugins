@@ -111,7 +111,7 @@ public class TestOntologyContextRetriever {
             Assert.fail("空结果应抛 MissingOntologyException");
         } catch (MissingOntologyException e) {
             Assert.assertTrue("异常消息应含域 id", e.getMessage().contains("order_domain"));
-            Assert.assertTrue("异常消息应引导先定义本体", e.getMessage().contains("本体模块"));
+            Assert.assertTrue("异常消息应引导先定义本体", e.getMessage().contains("define the relevant entities"));
         }
 
         // null 结果同样 fail fast

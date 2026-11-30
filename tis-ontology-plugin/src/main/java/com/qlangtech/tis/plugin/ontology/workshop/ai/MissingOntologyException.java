@@ -29,9 +29,10 @@ package com.qlangtech.tis.plugin.ontology.workshop.ai;
 public class MissingOntologyException extends RuntimeException {
 
     public MissingOntologyException(String ontologyDomainId, String requirementDesc) {
-        super("本体域 [" + ontologyDomainId + "] 中未检索到与需求相关的对象类型定义。"
-                + "本流程不会创建新的对象类型，请先在本体模块中定义相关实体（如订单、客户等）"
-                + "后再使用 AI 生成功能。需求描述: " + abbreviate(requirementDesc));
+        super("No relevant object types found in ontology domain [" + ontologyDomainId + "] "
+                + "for the given requirement. This process does not create new object types; "
+                + "please define the relevant entities (e.g. Order, Customer) in the ontology "
+                + "module first, then retry AI generation. requirement: " + abbreviate(requirementDesc));
     }
 
     private static String abbreviate(String requirementDesc) {

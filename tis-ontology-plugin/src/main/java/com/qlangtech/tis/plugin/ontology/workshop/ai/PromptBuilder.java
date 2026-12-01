@@ -23,7 +23,9 @@ import com.qlangtech.tis.plugin.ontology.workshop.ai.model.WidgetProfile;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -33,7 +35,7 @@ import java.util.stream.Collectors;
  * prompt 里不出现虚构类型/字段名；选型输出统一用 impl FQCN（与
  * ComponentSchemaRegistry / schema 工具入参同键，避免标识符转换）。
  *
- * <p>空本体结果在 {@link #buildSelectionPrompt(String)} 内即抛
+ * <p>空本体结果在 {@link #buildSelectionPrompt(String,String)} 内即抛
  * {@link MissingOntologyException}（fail fast，不进 LLM 轮次）。
  *
  * @author 百岁 (baisui@qlangtech.com)
@@ -94,10 +96,13 @@ public class PromptBuilder {
 
                 # 关键结构约束
                 - 所有插件实例用 {impl, vals} 结构（后续生成轮由 JSON Schema 约束，本轮无需展开）
-                - Widget 绑定 Variable 的类型契约（生成 Widget 前必须已选好对应类型的 Variable）：
-                  ObjectTableWidget.objectSetVar ← OBJECT_SET 类型变量
-                  ChartXYWidget ← TIME_SERIES_SET 类型变量
-                  FilterListWidget ← OBJECT_SET_FILTER 类型变量
+                - Widget 绑定 Variable 的类型契约（生成 Widget 前必须已选好对应类型的 Variable，
+                  契约与 ConfigValidator.BINDING_RULES / WidgetOptionHelper 供给方逐字对齐）：
+                  ObjectTableWidget.objectSetVar / ObjectListWidget.objectSetVar ← OBJECT_SET 类型变量
+                  ChartXYWidget.layers[].dataSourceVar ← OBJECT_SET 类型变量
+                  FilterListWidget.objectSetVar ← OBJECT_SET 类型变量
+                  FilterListWidget.filterOutputVar ← OBJECT_SET_FILTER 类型变量
+                  TimelineWidget.dataSourceVar ← TIME_SERIES_SET 类型变量
                 - identity 命名规范：小写字母开头的 snake_case，同模块内不与已有实例重名
 
                 # Action（数据操作）
@@ -125,6 +130,118 @@ public class PromptBuilder {
                 """;
 
         return new SystemPromptBundle(prompt, retrieval, widgetProfiles, variableProfiles);
+    }
+
+    /**
+     * 按 impl FQCN 索引全部 Variable profile（生成主循环 step-16 查找用；
+     * 每次调用重 collect，量级 = 变量子类数，可忽略）。
+     */
+    public Map<String, VariableProfile> variableProfilesById() {
+        return this.variableProfileCollector.collect().stream()
+                .collect(Collectors.toMap(VariableProfile::impl, Function.identity(), (a, b) -> a));
+    }
+
+    /** 按 impl FQCN 索引全部 Widget profile（生成主循环 step-16 查找用）。 */
+    public Map<String, WidgetProfile> widgetProfilesById() {
+        return this.widgetProfileCollector.collect().stream()
+                .collect(Collectors.toMap(WidgetProfile::widgetType, Function.identity(), (a, b) -> a));
+    }
+
+    /**
+     * 生成轮单实例 prompt（Widget）：为 {@code profile} 指向的 Widget 生成一份
+     * 扁平 {impl, vals} 配置 JSON。调用方（step-16）拿到回答后走
+     * {@link PluginInstanceBuilder#build} 实例化。
+     *
+     * @param profile            目标 Widget 的 profile（collect 产物）
+     * @param requirement        用户需求描述
+     * @param availableVarIds    可绑定的变量 identity 清单（**已按绑定契约过滤过类型**，
+     *                           如 ObjectTableWidget 的 objectSetVar 只进 OBJECT_SET 型）
+     * @param reusedOts          本批复用的本体对象类型名（过滤条件等引用它的属性时取值域）
+     * @param availableActions   可绑定的 Action 名池（v3.1：按钮 / 卡片动作的 actionId 取值域；
+     *                           空清单 = 需求无数据操作意图）
+     * @param existingIdentities 已存在的插件实例 identity 清单（防重名）
+     */
+    public static String buildWidgetInstancePrompt(WidgetProfile profile, String requirement,
+                                            List<String> availableVarIds,
+                                            List<String> reusedOts,
+                                            List<String> availableActions,
+                                            List<String> existingIdentities) {
+        if (profile == null) {
+            throw new IllegalArgumentException("profile can not be null");
+        }
+        if (StringUtils.isBlank(requirement)) {
+            throw new IllegalArgumentException("requirement can not be blank");
+        }
+        return """
+                # 角色
+                你是 TIS Workshop 配置生成专家。为下述 Widget 生成一份配置实例（JSON）。
+
+                # 需求背景
+                %s
+
+                # 目标组件
+                - impl: `%s`（输出 JSON 的 impl 字段必须是这个 FQCN，一字不差）
+                - 组件说明: %s（分类: %s）
+
+                # 绑定约束
+                - 可绑定的变量 identity 只能从下列清单中选择（清单已按类型契约过滤）：
+                  %s
+                - 过滤条件 / 属性引用涉及的对象类型只能是本批复用清单： %s
+                - columns 的 prop 必须是该对象类型真实存在的属性名
+                - 按钮类字段（onClick/cardActions 的 actionId）只能从 Action 名池中选择（无数据
+                  操作意图时留空）： %s
+
+                # identity 规范
+                - 小写字母开头的 snake_case；不得与下列已有实例重名： %s
+
+                # 输出要求
+                - 只输出一个 JSON 对象：{"impl": "<上述 FQCN>", "vals": { ...各字段扁平值... }}
+                - vals 内字段名与取值严格遵守 response_format 的 JSON Schema；schema 未列出的字段不要输出
+                - 面向用户展示的文案（如 title）用中文
+                """.formatted(requirement, profile.widgetType(),
+                StringUtils.defaultString(profile.description()), profile.category(),
+                availableVarIds, reusedOts, availableActions, existingIdentities);
+    }
+
+    /**
+     * 生成轮单实例 prompt（Variable）：为 {@code profile} 指向的 Variable 类型生成
+     * 配置实例 JSON。{@code definitionConfig} 是嵌套多态字段，具体实现选项由 schema
+     * 的 oneOf（按 variableType 过滤后的候选）约束，prompt 只做意图引导。
+     */
+    public static String buildVariableInstancePrompt(VariableProfile profile, String requirement,
+                                              List<String> reusedOts,
+                                              List<String> existingIdentities) {
+        if (profile == null) {
+            throw new IllegalArgumentException("profile can not be null");
+        }
+        if (StringUtils.isBlank(requirement)) {
+            throw new IllegalArgumentException("requirement can not be blank");
+        }
+        return """
+                # 角色
+                你是 TIS Workshop 配置生成专家。为下述 Variable 类型生成一份配置实例（JSON）。
+
+                # 需求背景
+                %s
+
+                # 目标组件
+                - impl: `%s`（输出 JSON 的 impl 字段必须是这个 FQCN，一字不差）
+                - 变量类型: %s，组件说明: %s
+
+                # 取值约束
+                - definitionConfig 的 objectType 只能取本批复用清单中的对象类型： %s
+                - definitionConfig 的具体实现（id 字段）必须取自 schema oneOf 候选，且与变量类型匹配
+
+                # identity 规范
+                - name：小写字母开头的 snake_case；不得与下列已有实例重名： %s
+
+                # 输出要求
+                - 只输出一个 JSON 对象：{"impl": "<上述 FQCN>", "vals": { ...各字段扁平值... }}
+                - vals 内字段名与取值严格遵守 response_format 的 JSON Schema；schema 未列出的字段不要输出
+                - 面向用户展示的文案（如 displayName）用中文
+                """.formatted(requirement, profile.impl(),
+                profile.variableType(), StringUtils.defaultString(profile.description()),
+                reusedOts, existingIdentities);
     }
 
     /**

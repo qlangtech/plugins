@@ -57,7 +57,7 @@ public class ConstraintsOfValueType extends OneStepOfMultiSteps {
             // 把所有候选都返回，让 LLM/上游基于其它信息自行选择
             return descs;
         }
-        OntologyType ontologyType = OntologyType.parse(metaStepOpt.get().type);
+        OntologyType ontologyType = metaStepOpt.get().type;
         List<ValueConstraint.BaseDesc> subDescs = Lists.newArrayList();
         Set<IEndTypeGetter.EndType> endTypes = null;
         for (ValueConstraint.BaseDesc desc : descs) {
@@ -97,7 +97,7 @@ public class ConstraintsOfValueType extends OneStepOfMultiSteps {
 
     public static String generateConstraintHelp() {
         return getMetaStepQuietly()
-                .map(metaStep -> "为'" + OntologyType.parse(metaStep.type).getLiteria() + "'类型设置值约束")
+                .map(metaStep -> "为'" + metaStep.type.getLiteria() + "'类型设置值约束")
                 .orElse("根据值类型设置约束规则");
     }
 

@@ -81,7 +81,7 @@ public class DefaultGraphRAGService implements GraphRAGService {
     }
 
     @Override
-    public RetrievalResult retrieve(String domain, String nlq, RetrievalOptions opts) {
+public RetrievalResult retrieve(String domain, String nlq, RetrievalOptions opts) {
         if (StringUtils.isBlank(domain) || StringUtils.isBlank(nlq)) {
             return new RetrievalResult("", List.of(), List.of(), List.of());
         }

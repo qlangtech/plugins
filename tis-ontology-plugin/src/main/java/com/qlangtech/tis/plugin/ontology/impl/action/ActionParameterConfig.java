@@ -35,6 +35,7 @@ import com.qlangtech.tis.plugin.ontology.OntologyAction;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
 import com.qlangtech.tis.plugin.ontology.impl.action.type.ActionType;
 import com.qlangtech.tis.plugin.ontology.impl.action.type.ObjectActionType;
+import com.qlangtech.tis.plugin.ontology.impl.action.widget.UserInputWidgetType;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
 
@@ -43,6 +44,7 @@ import java.lang.reflect.Field;
 import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -165,6 +167,18 @@ public class ActionParameterConfig implements Describable<ActionParameterConfig>
      */
     public boolean required() {
         return dataType instanceof PrimitiveDataType primitive && Boolean.TRUE.equals(primitive.required);
+    }
+
+    /**
+     * 参数控件上配置的「内置校验规则」（{@link UserInputWidgetType#presetValidators()}），
+     * 由 {@code ActionFormDescriptorBuilder} 拼进生成 groovy 的 {@code @FormField.validate}
+     * 注解属性。对象引用类型无 widget，返回空。
+     */
+    public List<Validator> presetValidators() {
+        if (dataType instanceof PrimitiveDataType primitive && primitive.widgetType != null) {
+            return primitive.widgetType.presetValidators();
+        }
+        return Collections.emptyList();
     }
 
     /**

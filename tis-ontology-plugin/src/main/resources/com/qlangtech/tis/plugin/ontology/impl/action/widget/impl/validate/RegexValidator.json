@@ -1,0 +1,11 @@
+{
+  "regex": {
+    "label": "正则表达式",
+    "placeholder": "^\\d{4}$"
+  },
+  "errorMsg": {
+    "label": "错误提示",
+    "help": "校验不过时展示给填写者的提示文案",
+    "placeholder": "必须是4位数字"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "rules": {
+    "enumMode": "multiple",
+    "label": "内置规则",
+    "help": "多选内置校验规则，选中项将在提交时校验参数值",
+    "enum": "com.qlangtech.tis.plugin.annotation.Validator.getValidatorOptions():uncache_true"
+  }
+}

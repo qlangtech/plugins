@@ -21,9 +21,11 @@ package com.qlangtech.tis.plugin.ontology.impl.action;
 import com.alibaba.fastjson.JSONObject;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.util.GroovyFormDescriptorCompiler;
 import com.qlangtech.tis.extension.util.PluginExtraProps;
+import com.qlangtech.tis.plugin.annotation.Validator;
 import com.qlangtech.tis.plugin.ontology.Ontology;
 import com.qlangtech.tis.plugin.ontology.OntologyDomain;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
@@ -41,6 +43,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 /**
  * 把「参数池」动态编译成一个扁平的运行时表单 Descriptor，供 Action Type 详情页右侧的
@@ -223,7 +226,7 @@ public final class ActionFormDescriptorBuilder {
             final int ordinal = Objects.requireNonNull(param.order, "order can not be null");
             sb.append("    @FormField(ordinal = ").append(ordinal)
                     .append(", type = FormFieldType.").append(param.formFieldType().name())
-                    .append(", validate = ").append(param.required() ? "[Validator.require]" : "[]")
+                    .append(", validate = ").append(validateAnnotationVal(param))
                     .append(")\n");
             sb.append("    public ").append(param.javaType()).append(" ").append(param.requireFieldName()).append("\n\n");
 
@@ -268,6 +271,32 @@ public final class ActionFormDescriptorBuilder {
         sb.append("    }\n");
         sb.append("}\n");
         return sb.toString();
+    }
+
+    /**
+     * 拼字段 {@code @FormField} 注解的 {@code validate} 属性：
+     * {@code required} 语义的 {@code Validator.require} 恒排首位，参数控件上配置的
+     * 「内置校验规则」（{@link ActionParameterConfig#presetValidators()}）按勾选序追加、
+     * 按枚举身份去重。生成形态如 {@code [Validator.require, Validator.email]}。
+     *
+     * <p>执行入口是内核 {@code PropertyType#getValidator}——它合并注解 validate 属性，
+     * 因此内置规则<b>不生成任何校验脚本</b>（自定义正则才走 {@code generateParamVaildateScript}）。
+     */
+    private static String validateAnnotationVal(ActionParameterConfig param) {
+        List<Validator> validates = Lists.newArrayList();
+        if (param.required()) {
+            validates.add(Validator.require);
+        }
+        for (Validator v : param.presetValidators()) {
+            if (!validates.contains(v)) {
+                validates.add(v);
+            }
+        }
+        if (validates.isEmpty()) {
+            return "[]";
+        }
+        return validates.stream().map((v) -> "Validator." + v.name())
+                .collect(Collectors.joining(", ", "[", "]"));
     }
 
     /**

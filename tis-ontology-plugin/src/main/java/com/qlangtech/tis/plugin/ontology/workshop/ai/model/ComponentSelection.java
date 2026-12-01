@@ -27,6 +27,7 @@ import java.util.List;
  *
  * @param widgetImpls   选中的 Widget impl FQCN 清单
  * @param variableImpls 选中的 Variable 子类 impl FQCN 清单
+ * @param actionSpecs   选中的 Action 规格（v3.1：需求含数据操作意图时非空）
  * @param reasoning     模型给出的选型理由
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/11/30
@@ -34,11 +35,13 @@ import java.util.List;
 public record ComponentSelection(
         List<String> widgetImpls,
         List<String> variableImpls,
+        List<ActionSpec> actionSpecs,
         String reasoning
 ) {
 
     public ComponentSelection {
         widgetImpls = (widgetImpls == null) ? List.of() : List.copyOf(widgetImpls);
         variableImpls = (variableImpls == null) ? List.of() : List.copyOf(variableImpls);
+        actionSpecs = (actionSpecs == null) ? List.of() : List.copyOf(actionSpecs);
     }
 }

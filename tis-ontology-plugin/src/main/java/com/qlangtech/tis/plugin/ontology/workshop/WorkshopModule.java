@@ -6,7 +6,10 @@ import com.alibaba.fastjson.JSONObject;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Sets;
 import com.qlangtech.tis.TIS;
+import com.qlangtech.tis.aiagent.llm.LLMProvider;
 import com.qlangtech.tis.datax.IManipulateStatus;
+import com.qlangtech.tis.datax.job.SSEEventWriter;
+import com.qlangtech.tis.datax.job.SSERunnable;
 import com.qlangtech.tis.extension.Describable;
 import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.DescriptorUseableShortComment;
@@ -24,6 +27,16 @@ import com.qlangtech.tis.plugin.manipulate.ManipulatePluginCacheRegister;
 import com.qlangtech.tis.plugin.ontology.OntologyDomain;
 import com.qlangtech.tis.plugin.ontology.OntologyDomainManipulate;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.ComponentSchemaRegistry;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.GenerateRequest;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.GenerationException;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.OntologyContextRetriever;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.PromptBuilder;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.ToolHandler;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.VariableProfileCollector;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.WidgetProfileCollector;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.WorkshopAIGenerator;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.model.GenerationResult;
 import com.qlangtech.tis.plugin.ontology.workshop.enums.SectionParentType;
 import com.qlangtech.tis.plugin.ontology.workshop.exception.WorkshopFormParserException;
 import com.qlangtech.tis.plugin.ontology.workshop.model.AbstractWorkshopSection;
@@ -51,6 +64,7 @@ import com.qlangtech.tis.plugin.ontology.workshop.widget.CompactDisplayConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.WidgetDisplayConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.WorkshopWidget;
 import com.qlangtech.tis.runtime.module.misc.IControlMsgHandler;
+import com.qlangtech.tis.trigger.util.JsonUtil;
 import com.qlangtech.tis.util.AttrValMap;
 import com.qlangtech.tis.util.DefaultDescriptorsJSON;
 import com.qlangtech.tis.util.DescribableJSON;
@@ -675,6 +689,11 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
      * 快照里的页面数组键名
      */
     public static final String KEY_PAGES = "pages";
+
+    /** workshop_ai_generate：requirementDesc 长度上限（prompt 原料防滥用） */
+    public static final int AI_GENERATE_REQUIREMENT_MAX_LEN = 2000;
+    /** workshop_ai_generate：SSE 等待上限（分钟）——多轮 LLM 生成的长任务收敛点 */
+    public static final int AI_GENERATE_MAX_WAIT_MINUTES = 30;
     /**
      * 快照里的浮层数组键名
      */
@@ -819,7 +838,7 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
      * <p>
      * 支持的 type 值：get | list | update | delete | module-apply | module-save |
      * page-get | page-list | header-get | header-update |
-     * variable_get | variable_list | variable_delete
+     * variable_get | variable_list | variable_delete | workshop_ai_generate
      * <p>
      * 注意模块族操作（get / list / update / delete / page-* / header-* / module-*）
      * 读模块名的参数键是 {@code name}；变量族操作（variable-*）沿用
@@ -911,8 +930,12 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
                     case "variable_delete":
                         doVariableDelete(msgHandler, pluginContext, context);
                         break;
+                    case "workshop_ai_generate":
+                        doWorkshopAIGenerate(msgHandler, pluginContext, context);
+                        break;
                     default:
-                        pluginContext.addErrorMessage(context, "Unsupported workshop module operation type: " + type);
+                       // pluginContext.addErrorMessage(context, );
+                        throw new IllegalStateException("Unsupported workshop module operation type: " + type);
                 }
             } catch (WorkshopFormParserException e) {
 
@@ -2377,6 +2400,196 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
          * 引用校验（被页面 / 浮层 / 页头组件 / 其他变量的配置引用时抛
          * {@code IllegalStateException}，消息里列出全部引用位置，前端删除确认处展示）。
          */
+        // ==================================================================
+        //  workshop_ai_generate（step-20）：Workshop AI 生成端点（SSE 进度推送）
+        // ==================================================================
+
+        /**
+         * Workshop AI 生成：选型 → 逐实例生成 → 落盘（{@code WorkshopAIGenerator.generate}），
+         * 进度经 SSE 推送（{@link BasicInfterExecuteDesc} 同款 {@code getEventStreamWriter} 模式）。
+         *
+         * <p><b>SSE 事件契约（前端对齐用，本 javadoc 即契约）</b>：
+         * <table>
+         *   <tr><th>事件（{@link SSERunnable.SSEEventType}）</th><th>data（JSON）</th><th>时机</th></tr>
+         *   <tr><td>{@code AI_AGNET_PROGRESS}</td>
+         *       <td>{@code {phase, percent, message}}（phase ∈ selection/generate/persist）</td>
+         *       <td>选型逐轮 / 逐实例 / 落盘逐段节点</td></tr>
+         *   <tr><td>{@code AI_AGNET_LLM_CHAT_STATUS}</td>
+         *       <td>{@code {round, toolName, impl}}</td>
+         *       <td>选型 tool 循环每轮（模型在获取组件 schema）</td></tr>
+         *   <tr><td>{@code AI_AGNET_DONE}</td>
+         *       <td>{@link GenerationResult} JSON</td>
+         *       <td>成功结束（createdVariables/createdWidgets/createdActions/createdPages/
+         *       reusedObjectTypes/summary）</td></tr>
+         *   <tr><td>{@code AI_AGNET_ERROR}</td><td>{@code {message}}</td>
+         *       <td>任何失败（消息可读、不泄漏堆栈；含补偿回滚结果）</td></tr>
+         * </table>
+         *
+         * <p>使用方式（前端 URL）：
+         * <pre>
+         * POST /coredefine/corenodemanage.ajax
+         *   ?event_submit_do_description_process=y
+         *   &amp;action=plugin_action
+         *   &amp;impl=com.qlangtech.tis.plugin.ontology.workshop.WorkshopModule
+         *   &amp;type=workshop_ai_generate
+         *   &amp;ontologyDomainId={domainId}
+         *   &amp;name={moduleName}
+         *   &amp;requirementDesc={需求描述}
+         *   [&amp;llmProvider={providerIdentity}]（缺省取第一个 isAvailable() 的实例）
+         * </pre>
+         *
+         * <p>执行模型与 {@code BasicInfterExecuteDesc} 一致：请求线程内同步执行 +
+         * CountDownLatch 等待（无任务队列），等待上限 {@value #AI_GENERATE_MAX_WAIT_MINUTES} 分钟
+         * （多轮 LLM 生成是长任务，超时按 ERROR 事件收敛，不让请求线程无限挂起）。
+         */
+        private void doWorkshopAIGenerate(IControlMsgHandler msgHandler,
+                                          IPluginContext pluginContext,
+                                          Context context) throws Exception {
+            String ontologyDomainId = msgHandler.getString("ontologyDomainId");
+            String moduleName = msgHandler.getString("name");
+            String requirementDesc = msgHandler.getString("requirementDesc");
+            String llmProviderIdentity = msgHandler.getString("llmProvider");
+
+            // 1. 参数校验（长度上限防滥用；requirementDesc 是 prompt 原料）
+            if (StringUtils.isEmpty(ontologyDomainId) || StringUtils.isEmpty(moduleName)
+                    || StringUtils.isEmpty(requirementDesc)) {
+                pluginContext.addErrorMessage(context,
+                        "参数 ontologyDomainId / name / requirementDesc 均不能为空");
+                return;
+            }
+            if (requirementDesc.length() > AI_GENERATE_REQUIREMENT_MAX_LEN) {
+                pluginContext.addErrorMessage(context, "requirementDesc 长度不能超过 "
+                        + AI_GENERATE_REQUIREMENT_MAX_LEN + " 字符");
+                return;
+            }
+
+            // 2. LLM Provider 选取：请求参数 llmProvider → load；缺省 → loadAll 后取第一个
+            //    isAvailable() 的；无可用 → 明确错误
+            final LLMProvider provider;
+            if (TEST_GENERATOR_HOOK.get() != null) {
+                // 测试钩子场景：打桩 generator 自带 provider mock，跳过真实选取
+                provider = null;
+            } else if (StringUtils.isNotEmpty(llmProviderIdentity)) {
+                provider = LLMProvider.load(pluginContext, llmProviderIdentity);
+            } else {
+                provider = LLMProvider.loadAll(pluginContext.getLoginUser()).stream()
+                        .filter(LLMProvider::isAvailable)
+                        .findFirst()
+                        .orElse(null);
+                if (provider == null) {
+                    pluginContext.addErrorMessage(context,
+                            "当前无可用的 LLM Provider 实例，请先在系统设置中配置并启用一个 LLM Provider");
+                    return;
+                }
+            }
+
+            // 3. SSE 通道（BasicInfterExecuteDesc 同款）
+            SSEEventWriter sseWriter = msgHandler.getEventStreamWriter();
+            java.util.concurrent.CountDownLatch doneSignal = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.atomic.AtomicReference<GenerationException> failure //
+                    = new java.util.concurrent.atomic.AtomicReference<>();
+
+            WorkshopAIGenerator generator = newAIWorkshopGenerator(provider);
+            GenerateRequest request = new GenerateRequest(ontologyDomainId, moduleName,
+                    requirementDesc, llmProviderIdentity);
+
+            // 4. 请求线程内同步执行（无任务队列），ProgressCallback → SSE 事件透传。
+            //    ⚠️ 请求线程的 IPluginContext ThreadLocal 不会跟随 supplyAsync 的新线程，
+            //    先捕获再在新线程铺底（落盘链 / SELECTABLE 取数硬依赖线程上下文）
+            final IPluginContext capturedContext = IPluginContext.getThreadLocalInstance();
+            java.util.concurrent.CompletableFuture<GenerationResult> future //
+                    = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                IPluginContext.setPluginContext(capturedContext);
+                try {
+                    return generator.generate(request, (percent, message) -> {
+                        try {
+                            sseWriter.writeSSEEvent(SSERunnable.SSEEventType.AI_AGNET_PROGRESS,
+                                    JsonUtil.toString(new JSONObject(Map.of(
+                                            "phase", aiPhaseOf(message), "percent", percent,
+                                            "message", message)), false));
+                        } catch (Exception e) {
+                            logger.warn("write SSE progress failed: {}", e.getMessage());
+                        }
+                    });
+                } finally {
+                    IPluginContext.setPluginContext(null);
+                }
+            });
+
+            future.whenComplete((result, error) -> {
+                try {
+                    if (error != null) {
+                        Throwable cause = (error instanceof GenerationException ge)
+                                ? ge : (error.getCause() instanceof GenerationException ge2
+                                ? ge2 : error);
+                        String message = (cause instanceof GenerationException generationException)
+                                ? generationException.getMessage()
+                                : "生成失败: " + cause.getMessage();
+                        failure.set(new GenerationException(message,
+                                cause instanceof GenerationException ? cause : null));
+                        sseWriter.writeSSEEvent(SSERunnable.SSEEventType.AI_AGNET_ERROR,
+                                JsonUtil.toString(new JSONObject(Map.of("message", message)), false));
+                    } else {
+                        sseWriter.writeSSEEvent(SSERunnable.SSEEventType.AI_AGNET_DONE,
+                                JsonUtil.toString(result, false));
+                    }
+                } catch (Exception e) {
+                    logger.warn("write SSE terminal event failed: {}", e.getMessage());
+                } finally {
+                    doneSignal.countDown();
+                }
+            });
+
+            if (!doneSignal.await(AI_GENERATE_MAX_WAIT_MINUTES, java.util.concurrent.TimeUnit.MINUTES)) {
+                future.cancel(true);
+                sseWriter.writeSSEEvent(SSERunnable.SSEEventType.AI_AGNET_ERROR,
+                        JsonUtil.toString(new JSONObject(Map.of("message",
+                                "生成超时（等待上限 " + AI_GENERATE_MAX_WAIT_MINUTES + " 分钟）")), false));
+            }
+        }
+
+        /** 进度消息 → SSE phase 标签（供前端分区渲染） */
+        private static String aiPhaseOf(String message) {
+            if (message.contains("选型")) {
+                return "selection";
+            }
+            if (message.contains("已落盘") || message.contains("已生成页面")) {
+                return "persist";
+            }
+            return "generate";
+        }
+
+        /**
+         * 真实装配（生产口径：真实 GraphRAG 单例 + 真实 collector + 指定 provider）。
+         * protected 是有意的：单测（TestWorkshopAIGenerateEndpoint）按
+         * {@code createModuleService} 同款思路覆盖注入打桩 generator。
+         */
+        protected WorkshopAIGenerator newAIWorkshopGenerator(LLMProvider provider) {
+            WorkshopAIGenerator testHook = TEST_GENERATOR_HOOK.get();
+            if (testHook != null) {
+                return testHook;
+            }
+            PromptBuilder promptBuilder = new PromptBuilder(
+                    new OntologyContextRetriever(
+                            com.qlangtech.tis.plugin.ontology.graphrag.DefaultGraphRAGService.getInstance()),
+                    new WidgetProfileCollector(), new VariableProfileCollector());
+            ComponentSchemaRegistry registry = new ComponentSchemaRegistry();
+            return new WorkshopAIGenerator(provider, promptBuilder,
+                    new ToolHandler(registry), registry);
+        }
+
+        /**
+         * 测试钩子：嵌套 Descriptor 的泛型断言（外层类固定为 WorkshopModule）使测试
+         * 无法子类化本类，打桩 generator 以 ThreadLocal 钩子注入（try/finally 清理，
+         * 不泄漏到生产路径——生产路径 TEST_GENERATOR_HOOK 恒为 null 走真实装配）。
+         */
+        static final ThreadLocal<WorkshopAIGenerator> TEST_GENERATOR_HOOK = new ThreadLocal<>();
+
+        /** 仅供同包测试注入打桩 generator（null = 恢复真实装配） */
+        static void setTestGeneratorHook(WorkshopAIGenerator generator) {
+            TEST_GENERATOR_HOOK.set(generator);
+        }
+
         private void doVariableDelete(IControlMsgHandler msgHandler,
                                       IPluginContext pluginContext,
                                       Context context) throws Exception {

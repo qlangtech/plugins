@@ -56,7 +56,7 @@ public class DefaultOntologyProperty extends OntologyProperty implements Identit
 
     public DefaultOntologyProperty(String name, boolean pk, boolean nullable, String description, OntologyType type) {
         this.name = Objects.requireNonNull(name, "name must not be null");
-        this.typeRef = new DefaultPropertyTypeRef(Objects.requireNonNull(type, "type must not be null").getValue());
+        this.typeRef = new DefaultPropertyTypeRef(Objects.requireNonNull(type, "type must not be null"));
         this.pk = pk;
         this.nullable = nullable;
         this.description = description;
@@ -69,6 +69,11 @@ public class DefaultOntologyProperty extends OntologyProperty implements Identit
     @Override
     public OntologyPropertyTypeRef getPropertyTypeRef() {
         return Objects.requireNonNull(typeRef, "typeRef can not be null");
+    }
+
+    @Override
+    public OntologyType getOntologyType() {
+        return typeRef.getOntologyType();
     }
 
     /**

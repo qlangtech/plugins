@@ -1,0 +1,14 @@
+{
+  "impl": "com.qlangtech.tis.plugin.ontology.workshop.widget.impl.ObjectTableWidget",
+  "vals": {
+    "id": "order_table",
+    "title": "订单列表",
+    "objectSetVar": "order_objects",
+    "columns": [
+      { "prop": "order_id", "label": "订单ID", "width": 160 },
+      { "prop": "amount", "label": "金额", "width": 120 }
+    ],
+    "pagenator": { "$id": "com.qlangtech.tis.plugin.ontology.workshop.widget.NoPagenator" },
+    "conditionalVisibility": { "$id": "com.qlangtech.tis.plugin.ontology.workshop.model.ConditionalVisibilityOff" }
+  }
+}

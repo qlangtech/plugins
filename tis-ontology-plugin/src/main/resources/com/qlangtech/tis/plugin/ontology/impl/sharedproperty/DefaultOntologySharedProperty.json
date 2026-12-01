@@ -15,7 +15,6 @@
     "placeholder": "例如: order_status"
   },
   "type": {
-    "label": "类型",
-    "enum": "com.qlangtech.tis.plugin.ontology.OntologyType.availableTypes()"
+    "label": "类型"
   }
 }

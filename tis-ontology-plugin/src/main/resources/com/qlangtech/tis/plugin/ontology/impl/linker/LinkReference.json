@@ -1,8 +1,7 @@
 {
   "objectType": {
     "label": "对象类型",
-    "help": "该端引用的本体对象类型（OntologyObjectType），即参与连接的一方所对应的对象。",
-    "enum": "com.qlangtech.tis.plugin.ontology.impl.linker.LinkReference.getObjectTypeOpts():uncache_true"
+    "help": "该端引用的本体对象类型（OntologyObjectType），即参与连接的一方所对应的对象。"
   },
   "targetField": {
     "label": "连接字段",

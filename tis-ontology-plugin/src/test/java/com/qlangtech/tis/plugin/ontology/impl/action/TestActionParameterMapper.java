@@ -426,7 +426,7 @@ public class TestActionParameterMapper {
         MetadataOfValueType meta = new MetadataOfValueType();
         meta.name = name;
         meta.description = name + " description";
-        meta.type = type.getValue();
+        meta.type = type;
 
         ConstraintsOfValueType constraints = new ConstraintsOfValueType();
         constraints.constraint = constraint;
@@ -440,10 +440,11 @@ public class TestActionParameterMapper {
     /**
      * 非 {@code DefaultOntologyValueType} 的值类型：只为覆盖「拿到手的不是预期实现」这条分支。
      *
-     * <p>四个方法都是父类/接口要求的最小实现：{@code identityValue()} 是 {@code IdentityName} 的，
+     * <p>五个方法都是父类/接口要求的最小实现：{@code identityValue()} 是 {@code IdentityName} 的，
      * {@code getMultiStepsSavedItems()} 是 {@code MultiStepsSupportHost} 的（父类实现要遍历已落盘的多步实例，
      * 本替身没有），{@code getMeta()} 是 {@code OntologyValueType} 自己的抽象方法，
-     * {@code getLiteria()} 来自 {@code PluginLiteria}。
+     * {@code getOntologyType()} 是 {@code OntologyType.OntologyTypeGetter} 的（随 {@code getMeta()} 委托，
+     * 本替身未设 type，恒 null，测试路径不消费），{@code getLiteria()} 来自 {@code PluginLiteria}。
      */
     private static final class AliasedValueType extends OntologyValueType {
 
@@ -455,6 +456,11 @@ public class TestActionParameterMapper {
         @Override
         public IMetadataOfValueType getMeta() {
             return new MetadataOfValueType();
+        }
+
+        @Override
+        public OntologyType getOntologyType() {
+            return getMeta().ontologyType();
         }
 
         @Override

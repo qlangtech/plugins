@@ -183,6 +183,7 @@ public class DefaultOntologyObjectType extends OntologyObjectType implements IPl
 
     @TISExtension
     public static class DefaultDesc extends BasicDesc implements MultiStepsSupportHostDescriptor<OntologyObjectType> {
+        public static final String KEY_DISPLAY_NAME_OBJECT_TYPE = "ObjectType";
         public DefaultDesc() {
             super();
         }
@@ -199,7 +200,7 @@ public class DefaultOntologyObjectType extends OntologyObjectType implements IPl
 
         @Override
         public String getDisplayName() {
-            return "ObjectType";
+            return KEY_DISPLAY_NAME_OBJECT_TYPE;
         }
 
         @Override

@@ -1,0 +1,11 @@
+{
+  "impl": "com.qlangtech.tis.plugin.ontology.workshop.model.variable.ObjectSetVariable",
+  "vals": {
+    "name": "order_objects",
+    "lazyLoading": false,
+    "definitionConfig": {
+      "$id": "com.qlangtech.tis.plugin.ontology.workshop.model.definition.ObjectSetDefinitionConfig",
+      "objectType": "Order"
+    }
+  }
+}

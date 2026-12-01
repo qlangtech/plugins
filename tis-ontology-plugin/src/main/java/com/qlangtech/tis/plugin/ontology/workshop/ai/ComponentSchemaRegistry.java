@@ -21,6 +21,7 @@ import com.qlangtech.tis.aiagent.llm.ITISJsonSchema;
 import com.qlangtech.tis.aiagent.plan.DescribableImpl;
 import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopVariable;
+import com.qlangtech.tis.plugin.ontology.impl.action.type.ActionType;
 import com.qlangtech.tis.plugin.workshop.widget.IWorkshopWidget;
 import com.qlangtech.tis.util.DescriptorsJSONForAIPrompt;
 import com.qlangtech.tis.util.DescriptorsMeta;
@@ -54,6 +55,31 @@ public class ComponentSchemaRegistry {
 
     private final Map<String, ITISJsonSchema> widgetCache = new ConcurrentHashMap<>();
     private final Map<String, ITISJsonSchema> variableCache = new ConcurrentHashMap<>();
+    private volatile ITISJsonSchema actionTypeSchema;
+
+    /**
+     * ActionType 行 schema（step-16.5）：固定取 ObjectActionType 这一个 impl。
+     *
+     * <p>嵌套多态 schema 由 {@link DescriptorsJSONForAIPrompt} 递归生成
+     * （objectRule → propertyMappings（type-13 数组）→ source 三态 oneOf），
+     * 生成轮 chatJson 用它约束 LLM 只出浅层 JSON；线格式由
+     * {@code FlatJsonToTisConverter} 还原（type-13 数组分支 step-13 已铺）。
+     */
+    public ITISJsonSchema getActionTypeSchema() {
+        ITISJsonSchema schema = this.actionTypeSchema;
+        if (schema == null) {
+            synchronized (this) {
+                if (this.actionTypeSchema == null) {
+                    DescribableImpl pluginImpl = new DescribableImpl(ActionType.class, Optional.empty());
+                    pluginImpl.addImpl("com.qlangtech.tis.plugin.ontology.impl.action.type.ObjectActionType");
+                    this.actionTypeSchema = loadSchema(pluginImpl,
+                            "com.qlangtech.tis.plugin.ontology.impl.action.type.ObjectActionType");
+                }
+                schema = this.actionTypeSchema;
+            }
+        }
+        return schema;
+    }
 
     /**
      * 获取 Widget 的完整配置 schema（缓存）。

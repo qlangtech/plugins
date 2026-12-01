@@ -22,6 +22,9 @@ import com.qlangtech.tis.plugin.ontology.impl.action.widget.impl.InputTextWidget
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.impl.MemorySizeOfMegaWidget;
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.impl.PasswordWidget;
 import com.qlangtech.tis.plugin.ontology.impl.action.widget.impl.TextAreaWidget;
+import com.qlangtech.tis.plugin.ontology.impl.action.widget.impl.validate.PresetValidator;
+import com.qlangtech.tis.plugin.ontology.impl.action.widget.impl.validate.RegexValidator;
+import com.qlangtech.tis.plugin.ontology.impl.action.widget.impl.validate.UserInputWidgetTypeValidator;
 import com.qlangtech.tis.runtime.module.misc.FormVaildateType;
 import com.qlangtech.tis.runtime.module.misc.IControlMsgHandler;
 import com.qlangtech.tis.runtime.module.misc.IFieldErrorHandler;
@@ -299,4 +302,151 @@ public class TestWidgetValidateRules {
         assertNoValidateMethod(buildDescriptor(textArea));
         assertNoValidateMethod(buildDescriptor(new FileWidget()));
     }
+
+    // ===================================================================
+    // InputTextWidget.validators：预设校验器（注解）与自定义正则（脚本）两路
+    // ===================================================================
+
+    /**
+     * 组装单参数（指定控件、指定必填性）的参数池并现场生成运行时 Descriptor。
+     */
+    private Descriptor<?> buildDescriptor(UserInputWidgetType widget, boolean required) {
+        OntologyPluginMeta meta = OntologyPluginMeta.create(Ontology.OntologyEnum.Action, "temp_rules_domain")
+                .setPluginIdVal("temp_rules_action");
+        ActionParameterConfig param = new ActionParameterConfig();
+        param.parameterId = FIELD_NAME;
+        param.displayName = "订单数量";
+        param.order = 0;
+        PrimitiveDataType dataType = new PrimitiveDataType();
+        dataType.widgetType = widget;
+        dataType.required = required;
+        param.dataType = dataType;
+
+        ActionParameters params = new ActionParameters();
+        params.parameters = new ArrayList<>();
+        params.parameters.add(param);
+        return ActionFormDescriptorBuilder.buildDescriptor(meta, params);
+    }
+
+    private static PresetValidator preset(String name, String... rules) {
+        PresetValidator preset = new PresetValidator();
+        preset.name = name;
+        preset.rules = List.of(rules);
+        return preset;
+    }
+
+    private static RegexValidator regex(String name, String pattern, String errorMsg) {
+        RegexValidator regex = new RegexValidator();
+        regex.name = name;
+        regex.regex = pattern;
+        regex.errorMsg = errorMsg;
+        return regex;
+    }
+
+    /**
+     * 预设校验器走<b>注解</b>这一路：选中 {@code Validator.integer} 后，内核
+     * {@code PropertyType#getValidator} 在 STRICT 校验时执行——不生成任何校验脚本。
+     */
+    @Test
+    public void testInputTextPresetRuleViaAnnotation() {
+        InputTextWidget widget = new InputTextWidget();
+        widget.validators = List.of(preset("整数校验", ValidatorIntegerName));
+        Descriptor<?> formDesc = buildDescriptor(widget);
+
+        // 注解这一路不产生脚本：validateXxx 方法不存在
+        assertNoValidateMethod(formDesc);
+
+        IControlMsgHandler msgHandler = Mockito.mock(IControlMsgHandler.class);
+        Assert.assertFalse("非整数必须被内置规则拦截", validate("abc", formDesc, msgHandler).isValid());
+        Mockito.verify(msgHandler).addFieldError(Mockito.any(Context.class), Mockito.eq(FIELD_NAME)
+                , Mockito.contains("必须是整型数字"));
+
+        msgHandler = Mockito.mock(IControlMsgHandler.class);
+        Assert.assertTrue("整数必须通过", validate("42", formDesc, msgHandler).isValid());
+        Mockito.verify(msgHandler, Mockito.never())
+                .addFieldError(Mockito.any(Context.class), Mockito.any(String.class), Mockito.any(String.class));
+    }
+
+    /**
+     * 自定义正则走<b>脚本</b>这一路：全串匹配、空值跳过（blank 的合法性交给 require）。
+     */
+    @Test
+    public void testInputTextRegexGuard() {
+        InputTextWidget widget = new InputTextWidget();
+        widget.validators = List.of(regex("四位数字", "^\\d{4}$", "必须是4位数字"));
+        Descriptor<?> formDesc = buildDescriptor(widget, false);
+
+        IControlMsgHandler msgHandler = Mockito.mock(IControlMsgHandler.class);
+        Assert.assertFalse("非全串匹配必须校验失败", validate("12ab", formDesc, msgHandler).isValid());
+        Mockito.verify(msgHandler).addFieldError(Mockito.any(Context.class), Mockito.eq(FIELD_NAME)
+                , Mockito.contains("必须是4位数字"));
+
+        msgHandler = Mockito.mock(IControlMsgHandler.class);
+        Assert.assertTrue("全串匹配必须通过", validate("2026", formDesc, msgHandler).isValid());
+        Mockito.verify(msgHandler, Mockito.never())
+                .addFieldError(Mockito.any(Context.class), Mockito.any(String.class), Mockito.any(String.class));
+
+        msgHandler = Mockito.mock(IControlMsgHandler.class);
+        Assert.assertTrue("可选参数留空应放行（空值的合法性交给 require，正则只管非空内容）",
+                validate("", formDesc, msgHandler).isValid());
+        Mockito.verify(msgHandler, Mockito.never())
+                .addFieldError(Mockito.any(Context.class), Mockito.any(String.class), Mockito.any(String.class));
+    }
+
+    /**
+     * 多条正则必须合并进<b>同一个</b> {@code validate<FieldId>} 方法（方法名按参数名唯一，
+     * 各开一个会让生成的 groovy 重复定义直接编译失败——buildDescriptor 能跑完即已证明），
+     * 且各条文案可被分别触发。
+     */
+    @Test
+    public void testInputTextMultipleRegexSingleMethod() throws NoSuchMethodException {
+        InputTextWidget widget = new InputTextWidget();
+        widget.validators = List.of(
+                regex("四位数字", "^\\d{4}$", "必须是4位数字")
+                , regex("两位开头", "^2.*$", "必须以2开头"));
+        Descriptor<?> formDesc = buildDescriptor(widget, false);
+        // 编译通过 + 方法恰好一个
+        Assert.assertNotNull(getValidateMethod(formDesc));
+
+        IControlMsgHandler msgHandler = Mockito.mock(IControlMsgHandler.class);
+        Assert.assertFalse("第一条正则不过必须报第一条文案", validate("12ab", formDesc, msgHandler).isValid());
+        Mockito.verify(msgHandler).addFieldError(Mockito.any(Context.class), Mockito.eq(FIELD_NAME)
+                , Mockito.contains("必须是4位数字"));
+
+        msgHandler = Mockito.mock(IControlMsgHandler.class);
+        Assert.assertFalse("过第一条、不过第二条必须报第二条文案", validate("1234", formDesc, msgHandler).isValid());
+        Mockito.verify(msgHandler).addFieldError(Mockito.any(Context.class), Mockito.eq(FIELD_NAME)
+                , Mockito.contains("必须以2开头"));
+
+        msgHandler = Mockito.mock(IControlMsgHandler.class);
+        Assert.assertTrue("两条正则都过必须通过", validate("2026", formDesc, msgHandler).isValid());
+        Mockito.verify(msgHandler, Mockito.never())
+                .addFieldError(Mockito.any(Context.class), Mockito.any(String.class), Mockito.any(String.class));
+    }
+
+    /**
+     * 预设 + 正则两路混配互不干扰：预设拦整数、正则拦形态，各自文案独立触发。
+     */
+    @Test
+    public void testInputTextMixedRules() {
+        InputTextWidget widget = new InputTextWidget();
+        widget.validators = List.of(
+                preset("正整数", ValidatorPositiveIntegerName)
+                , regex("四位数字", "^\\d{4}$", "必须是4位数字"));
+        Descriptor<?> formDesc = buildDescriptor(widget, false);
+
+        IControlMsgHandler msgHandler = Mockito.mock(IControlMsgHandler.class);
+        Assert.assertFalse("含字母必须先被正则拦截", validate("12ab", formDesc, msgHandler).isValid());
+        Mockito.verify(msgHandler).addFieldError(Mockito.any(Context.class), Mockito.eq(FIELD_NAME)
+                , Mockito.contains("必须是4位数字"));
+
+        msgHandler = Mockito.mock(IControlMsgHandler.class);
+        Assert.assertFalse("非正整数（0）必须被内置规则拦截", validate("0000", formDesc, msgHandler).isValid());
+        Mockito.verify(msgHandler).addFieldError(Mockito.any(Context.class), Mockito.eq(FIELD_NAME)
+                , Mockito.contains("必须是正整数"));
+    }
+
+    private static final String ValidatorIntegerName = com.qlangtech.tis.plugin.annotation.Validator.integer.name();
+    private static final String ValidatorPositiveIntegerName =
+            com.qlangtech.tis.plugin.annotation.Validator.positive_integer.name();
 }

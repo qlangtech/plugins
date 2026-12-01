@@ -25,11 +25,13 @@ import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.manage.common.Option;
 import com.qlangtech.tis.plugin.IEndTypeGetter;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
+import com.qlangtech.tis.plugin.annotation.Validator;
 import com.qlangtech.tis.plugin.datax.transformer.PluginLiteria;
 import com.qlangtech.tis.plugin.ontology.impl.action.ActionParameterConfig;
 import com.qlangtech.tis.plugin.ontology.impl.action.ValidateScriptBuffer;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -115,32 +117,17 @@ public abstract class UserInputWidgetType implements Describable<UserInputWidget
      */
     public abstract void generateParamVaildateScript(ValidateScriptBuffer pluginGroovySource, ActionParameterConfig paramConfig);
 
-//    /**
-//     * 本控件专属配置的行摘要（key/value 对），拼进宿主 {@code PrimitiveDataType#getLiteria}
-//     * 的 {@code type} 对之后，让用户不点开下钻表单即可看清控件配置。
-//     *
-//     * <p>基类默认空实现：无专属配置可给的控件（如 {@code InputTextWidget} 只有 placeholder）
-//     * 不输出任何对；带候选清单、默认值等专属配置的子类（如 {@code EnumWidget}）覆写追加。
-//     * 与 {@link PluginLiteria} 契约一致：不得抛异常、不得返回含 null 值的对。
-//     */
-//    @Override
-//    public List<UDFDesc> getLiteria() {
-//        return List.of();
-//    }
-//    /**
-//     * 带 {@code validators} 字段的子类共用的候选校验规则。
-//     *
-//     * <p>公开静态而非 protected：取用位置是子类里嵌套的 Descriptor，而那个嵌套类并不是本类的子类，
-//     * protected 访问会跨不过包边界（{@code widget} 与 {@code widget.impl} 是两个包）。
-//     *
-//     * <p>已知限制：{@link Validator} 没有中文标签，这里 label 与 val 都取枚举常量名。
-//     * 要显示中文需后续在对应子类的 .json 里声明 {@code enum} 数组覆盖。
-//     */
-//    public static List<Option> validatorOptions() {
-//        return Arrays.stream(Validator.values())
-//                .map((v) -> new Option(v.name(), v.name()))
-//                .toList();
-//    }
+    /**
+     * 本控件配置的「内置校验规则」（{@link com.qlangtech.tis.plugin.annotation.Validator} 枚举项）。
+     *
+     * <p>与 {@code generateParamVaildateScript} 生成脚本的路径不同：这些规则<b>不生成任何脚本</b>，
+     * 而是 {@code ActionFormDescriptorBuilder} 在生成 groovy 表单类时把它们拼进字段
+     * {@code @FormField(validate=[...])} 注解属性，由内核 {@code PropertyType#getValidator}
+     * 在服务端合并执行。默认空——不带校验配置的控件无规则贡献。
+     */
+    public List<Validator> presetValidators() {
+        return Collections.emptyList();
+    }
 
     /**
      * 聚合属性插件的基础 Descriptor，所有子类的 Descriptor 必须继承此类。

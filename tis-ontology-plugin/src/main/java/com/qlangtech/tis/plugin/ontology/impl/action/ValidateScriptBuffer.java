@@ -133,6 +133,22 @@ public class ValidateScriptBuffer extends BlockScriptBuffer {
     }
 
     /**
+     * 自定义正则守卫：{@code String.matches} 全串匹配，与 {@code ValidatorCommons}
+     * 各内置 pattern 的 {@code Matcher.matches} 语义一致。
+     *
+     * <p>空值跳过：blank 的合法性交给 {@code @FormField.validate} 的 require 决定，
+     * 正则只管非空内容的形态——可选参数只配正则时留空应放行
+     * （与 {@code Validator#validatePattern} 的 guardNotBlank 同口径）。
+     *
+     * <p>{@code regex} 是用户自由输入，必须过 {@link #escapeGroovyStr}：反斜杠翻倍后
+     * {@code \d} 恒以合法的 {@code \\d} 形态进入单引号字面量，匹配语义不变。
+     */
+    public void rejectIfNotMatches(String regex, String msg) {
+        this.addFieldErrorIf("(value != null && !value.isBlank() && !(value.matches('"
+                + escapeGroovyStr(regex) + "')))", msg);
+    }
+
+    /**
      * 与父类 {@link IFuncFormatCall} 同形的函数接口，区别是 {@code execute} 收到的是
      * 本派生类型，lambda 里可以直接调用 {@link #addFieldError} 等 helper，
      * 无需在 19 个 widget 里反复强转。

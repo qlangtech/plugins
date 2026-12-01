@@ -84,7 +84,7 @@ public class InferOntologyFromLLMStep1Test {
                 			"vals": {
                 				"name": "SettlementStatus",
                 				"description": "确认支付状态：(0无需确认,1待确认,2已确认)",
-                				"type": 3
+                				"type": "SHORT"
                 			}
                 		}
                 	},

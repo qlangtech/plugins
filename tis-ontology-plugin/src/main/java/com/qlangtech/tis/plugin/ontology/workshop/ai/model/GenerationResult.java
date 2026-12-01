@@ -24,6 +24,7 @@ import java.util.List;
  *
  * @param createdVariables  新建 Variable 的 identity 清单
  * @param createdWidgets    新建 Widget 的 identity 清单
+ * @param createdActions    新建 Action 的名清单（v3.1）
  * @param createdPages      新建 Page 的 identity 清单
  * @param reusedObjectTypes GraphRAG 命中并复用的本体 ObjectType 名
  * @param summary           生成摘要（面向用户的一句话说明）
@@ -33,6 +34,7 @@ import java.util.List;
 public record GenerationResult(
         List<String> createdVariables,
         List<String> createdWidgets,
+        List<String> createdActions,
         List<String> createdPages,
         List<String> reusedObjectTypes,
         String summary
@@ -41,6 +43,7 @@ public record GenerationResult(
     public GenerationResult {
         createdVariables = (createdVariables == null) ? List.of() : List.copyOf(createdVariables);
         createdWidgets = (createdWidgets == null) ? List.of() : List.copyOf(createdWidgets);
+        createdActions = (createdActions == null) ? List.of() : List.copyOf(createdActions);
         createdPages = (createdPages == null) ? List.of() : List.copyOf(createdPages);
         reusedObjectTypes = (reusedObjectTypes == null) ? List.of() : List.copyOf(reusedObjectTypes);
     }

@@ -68,6 +68,11 @@ public final class DefaultOntologyValueType extends OntologyValueType implements
     }
 
     @Override
+    public OntologyType getOntologyType() {
+        return this.getMeta().ontologyType();
+    }
+
+    @Override
     public void afterSaved(IPluginContext pluginContext, Optional<Context> context) {
         OntologyPluginMeta meta = OntologyPluginMeta.createPluginMeta(pluginContext.getContext());
         final DefaultOntologyValueType self = this;
@@ -95,6 +100,7 @@ public final class DefaultOntologyValueType extends OntologyValueType implements
 
     @TISExtension
     public static class DefaultDesc extends Ontology.BasicDesc implements MultiStepsSupportHostDescriptor<OntologyValueType> {
+       public static final String KEY_DISPLAY_NAME_VALUE_TYPE ="Value Type";
         public DefaultDesc() {
             super();
         }
@@ -106,7 +112,7 @@ public final class DefaultOntologyValueType extends OntologyValueType implements
 
         @Override
         public String getDisplayName() {
-            return "Value Type";
+            return KEY_DISPLAY_NAME_VALUE_TYPE;
         }
 
         @Override
@@ -139,11 +145,11 @@ public final class DefaultOntologyValueType extends OntologyValueType implements
                         },
                         (attr, addedProp) -> {
                             if (org.apache.commons.lang3.StringUtils.equals(attr.getFieldKey(), MetadataOfValueType.KEY_TYPE)) {
-                                addedProp.setValEnums(entry.getValue().stream().map(OntologyType::getValue).toArray());
+                                addedProp.setValEnums(entry.getValue().stream().map(OntologyType::name).toArray());
                                 int[] index = new int[]{1};
                                 addedProp.addDescription("枚举说明："
                                         + entry.getValue().stream()
-                                        .map((ot) -> (index[0]++) + ".\"" + ot.getValue() + "\":" + ot.getLiteria())
+                                        .map((ot) -> (index[0]++) + ".\"" + ot.name() + "\":" + ot.getLiteria())
                                         .collect(Collectors.joining(",")));
                                 return true;
                             }
@@ -155,7 +161,7 @@ public final class DefaultOntologyValueType extends OntologyValueType implements
                 IPluginContext pluginContext = IPluginContext.getThreadLocalInstance();
                 Context context = pluginContext.getContext();
                 MetadataOfValueType metaOfValType = new MetadataOfValueType();
-                metaOfValType.type = entry.getValue().toArray(OntologyType[]::new)[0].getValue();
+                metaOfValType.type = entry.getValue().toArray(OntologyType[]::new)[0];
                 context.put(MetadataOfValueType.class.getName(), metaOfValType);
                 inner = new DescriptorsJSONForAIPrompt<>(
                         Collections.singletonList(new ConstraintsOfValueType.Desc()), false);

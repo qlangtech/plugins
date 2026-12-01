@@ -721,7 +721,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "entity_id",
                         "description": "餐厅/店铺实体标识",
                         "alias": "store_id",
-                        "type": "1"
+                        "type": "STRING"
                       },
                       "confidence": "high"
                     },
@@ -760,7 +760,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "create_time",
                         "description": "记录创建时间",
                         "alias": "created_at",
-                        "type": "8"
+                        "type": "LONG"
                       },
                       "confidence": "high"
                     },
@@ -797,7 +797,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "op_time",
                         "description": "记录修改时间",
                         "alias": "updated_at",
-                        "type": "8"
+                        "type": "LONG"
                       },
                       "confidence": "high"
                     },
@@ -835,7 +835,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "last_ver",
                         "description": "记录版本号",
                         "alias": "version",
-                        "type": "8"
+                        "type": "LONG"
                       },
                       "confidence": "high"
                     },
@@ -871,7 +871,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "is_valid",
                         "description": "是否有效（删除标识）",
                         "alias": "valid_flag",
-                        "type": "3"
+                        "type": "SHORT"
                       },
                       "confidence": "high"
                     },
@@ -896,7 +896,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "status",
                         "description": "状态字段",
                         "alias": "status",
-                        "type": "3"
+                        "type": "SHORT"
                       },
                       "confidence": "high"
                     },
@@ -928,7 +928,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "order_id",
                         "description": "订单标识",
                         "alias": "order_id",
-                        "type": "1"
+                        "type": "STRING"
                       },
                       "confidence": "high"
                     },
@@ -954,7 +954,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "load_time",
                         "description": "服务器记录时间",
                         "alias": "server_time",
-                        "type": "2"
+                        "type": "INTEGER"
                       },
                       "confidence": "high"
                     },
@@ -978,7 +978,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "modify_time",
                         "description": "服务器修改时间",
                         "alias": "modified_at",
-                        "type": "2"
+                        "type": "INTEGER"
                       },
                       "confidence": "high"
                     },
@@ -1001,7 +1001,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "op_user_id",
                         "description": "操作人ID",
                         "alias": "operator_id",
-                        "type": "1"
+                        "type": "STRING"
                       },
                       "confidence": "high"
                     },
@@ -1029,7 +1029,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "ext",
                         "description": "扩展字段",
                         "alias": "ext_info",
-                        "type": "1"
+                        "type": "STRING"
                       },
                       "confidence": "high"
                     },
@@ -1049,7 +1049,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "waitingorder_id",
                         "description": "预订单标识",
                         "alias": "waiting_order_id",
-                        "type": "1"
+                        "type": "STRING"
                       },
                       "confidence": "high"
                     },
@@ -1067,7 +1067,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "totalpay_id",
                         "description": "总账单标识",
                         "alias": "total_pay_id",
-                        "type": "1"
+                        "type": "STRING"
                       },
                       "confidence": "high"
                     },
@@ -1085,7 +1085,7 @@ public class TestStreamingJsonOntologyParser {
                         "name": "customerregister_id",
                         "description": "顾客注册标识",
                         "alias": "customer_id",
-                        "type": "1"
+                        "type": "STRING"
                       },
                       "confidence": "high"
                     }
@@ -1113,7 +1113,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "QueueOpType",
                             "description": "排队操作类型",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1141,7 +1141,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "QueueOpSource",
                             "description": "排队操作来源",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1170,7 +1170,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "OrderFrom",
                             "description": "订单来源渠道",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1201,7 +1201,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "OrderKind",
                             "description": "订单类型",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1229,7 +1229,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "WaitingOrderStatus",
                             "description": "预订单状态",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1257,7 +1257,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "OrderDetailStatus",
                             "description": "订单详情状态",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1285,7 +1285,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "RefundStatus",
                             "description": "退款状态",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1313,7 +1313,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "RefundPayItemStatus",
                             "description": "退款支付项状态",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1341,7 +1341,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "AssetStatus",
                             "description": "资产状态",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1369,7 +1369,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "SettlementStatus",
                             "description": "支付确认状态",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1398,7 +1398,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "CashPromotionFlag",
                             "description": "是否收银优惠标志",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1426,7 +1426,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "WaitingInstanceStatus",
                             "description": "预点菜状态",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1454,7 +1454,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "InstanceStatus",
                             "description": "菜品实例状态",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1482,7 +1482,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "SpecialFeeKind",
                             "description": "特殊费用类型",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1511,7 +1511,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "PaymentType",
                             "description": "支付类型",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1539,7 +1539,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "RefundFrom",
                             "description": "退款来源",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1567,7 +1567,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "FieldType",
                             "description": "表格字段类型枚举",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1595,7 +1595,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "BooleanFlag",
                             "description": "布尔值标志",
-                            "type": "1"
+                            "type": "STRING"
                           }
                         }
                       },
@@ -1623,7 +1623,7 @@ public class TestStreamingJsonOntologyParser {
                           "vals": {
                             "name": "DiscountType",
                             "description": "优惠类型",
-                            "type": "2"
+                            "type": "INTEGER"
                           }
                         }
                       },
@@ -2115,7 +2115,7 @@ public class TestStreamingJsonOntologyParser {
                 		"vals": {
                 			"description": "门店唯一标识符",
                 			"name": "store_id",
-                			"type": "1"
+                			"type": "STRING"
                 		}
                 	}],
                 	"ontology-value-type": [
@@ -2139,7 +2139,7 @@ public class TestStreamingJsonOntologyParser {
                 				"vals": {
                 					"description": "门店编码，格式如 S001 或 STORE-101",
                 					"name": "StoreCode",
-                					"type": 1
+                					"type": "STRING"
                 				}
                 			},
                 			"Step2": {
@@ -2174,7 +2174,7 @@ public class TestStreamingJsonOntologyParser {
                 				"vals": {
                 					"description": "产品编码，格式如 P123 或 TOY-456",
                 					"name": "ProductCode",
-                					"type": 1
+                					"type": "STRING"
                 				}
                 			},
                 			"Step2": {
@@ -2206,7 +2206,7 @@ public class TestStreamingJsonOntologyParser {
                 				"vals": {
                 					"description": "非负整数量值，表示库存或销售单位数",
                 					"name": "NonNegativeQuantity",
-                					"type": 1
+                					"type": "STRING"
                 				}
                 			},
                 			"Step2": {

@@ -67,6 +67,7 @@ public class DefaultOntologySharedProperty extends OntologySharedProperty implem
 
     @TISExtension
     public static class DefaultDesc extends Ontology.BasicDesc {
+        public static final String KEY_DISPLAY_NAME_SHARED_PROPERTY = "Shared Property";
         public DefaultDesc() {
             super();
         }
@@ -89,7 +90,7 @@ public class DefaultOntologySharedProperty extends OntologySharedProperty implem
 
         @Override
         public String getDisplayName() {
-            return "Shared Property";
+            return KEY_DISPLAY_NAME_SHARED_PROPERTY;
         }
 
         @Override

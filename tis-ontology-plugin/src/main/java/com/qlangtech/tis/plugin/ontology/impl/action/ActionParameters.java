@@ -122,7 +122,18 @@ public class ActionParameters extends OneStepOfMultiSteps {
      */
     private static final ActionParamStoreGetter ACTION_PARAM_STORE_GETTER = new ActionParamStoreGetter();
 
-    private static IPluginStore<?> getActionParamsStore(OntologyPluginMeta pluginMeta) {
+    /**
+     * 参数池专用 store getter。
+     *
+     * <p>不能复用 {@code Ontology.OntologyEnum.Action.storeKeyGetter}：它的 pluginClass 是
+     * {@code Ontology.class}，而本类不是 {@code Ontology} 子类，读写都会被类型校验拦下
+     * （见 {@link ActionParamStoreGetter}）。
+     *
+     * <p>2026-12-01 由 private 提升为 public：AI 生成链（step-16.5 ActionPersistence）
+     * 需要「先写宿主 XML + form 产物、再落参数池」的三段落盘链（顺序硬约束见
+     * {@code ActionFormDescriptorBuilder}），私有可见性挡住了第三段的复用。
+     */
+    public static IPluginStore<?> getActionParamsStore(OntologyPluginMeta pluginMeta) {
         // subModule 只传目录「params」：文件名由 BaiscAssistStoreGetter 匿名 Key 的
         // getFileName()（取 meta.pluginIdVal，即 Action 名）+ getPluginFileName（补 .xml
         // 后缀）负责，最终合成 <domainDir>/action-type/params/<actionName>.xml 单层文件。

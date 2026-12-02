@@ -18,6 +18,7 @@ import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline.TimelineL
 import com.qlangtech.tis.plugin.utils.InputColor;
 import org.junit.Assert;
 import org.junit.Test;
+import org.mockito.Mockito;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -156,7 +157,7 @@ public class TestTimelineStructure {
   public void layerCarriesDataBindingAndTitleTriad() {
     Assert.assertEquals("TimelineLayer 字段集合应与设计一致",
       Set.of("title", "dataSourceVar", "timestampField", "titleMode", "titleProperty",
-        "customTitle", "displayProperties", "eventColor", "selectionVar"),
+        "customTitle", "displayProperties", "eventColor", "selectionVar", "timeFormat"),
       declaredFormFields(TimelineLayer.class));
 
     Assert.assertTrue("title 是 identity（图层列表的行身份）",
@@ -228,6 +229,74 @@ public class TestTimelineStructure {
       TimelineLayer.EventTitleMode.OBJECT_TITLE.name(), layerJson.getJSONObject("titleMode").getString("dftVal"));
     Assert.assertEquals("Java 初值应与 json dftVal 一致",
       TimelineLayer.EventTitleMode.OBJECT_TITLE, new TimelineLayer().titleMode);
+
+    // timeFormat 同款：dftVal 是常量名且与 Java 初值同值
+    Assert.assertEquals("timeFormat.dftVal 必须是枚举常量名",
+      TimelineLayer.EventTimeFormat.DATETIME_MINUTE.name(), layerJson.getJSONObject("timeFormat").getString("dftVal"));
+    Assert.assertEquals("timeFormat Java 初值应与 json dftVal 一致",
+      TimelineLayer.EventTimeFormat.DATETIME_MINUTE, new TimelineLayer().timeFormat);
+  }
+
+  /**
+   * {@code timestampField} 必须是时间相关类型（DATE / TIMESTAMP）。
+   *
+   * <p>判据与文案由 {@code TimelineLayer.timestampFieldTypeViolation} 提供，保存期
+   * validateAll 与取数期 fetchLayer 兜底共用同一谓词 —— 三分支都钉住：
+   * DATE/TIMESTAMP 合法返回 null；非时间型返回含属性名与实际类型的文案；属性不在
+   * 清单里（被删/改名，另一错误域）不越权拦截。
+   */
+  @Test
+  public void timestampFieldMustBeTemporal() {
+    com.qlangtech.tis.plugin.ontology.OntologyProperty dateProp =
+      Mockito.mock(com.qlangtech.tis.plugin.ontology.OntologyProperty.class);
+    Mockito.when(dateProp.getName()).thenReturn("create_time");
+    Mockito.when(dateProp.parseOntologyType())
+      .thenReturn(com.qlangtech.tis.plugin.ontology.OntologyType.DATE);
+
+    com.qlangtech.tis.plugin.ontology.OntologyProperty intProp =
+      Mockito.mock(com.qlangtech.tis.plugin.ontology.OntologyProperty.class);
+    Mockito.when(intProp.getName()).thenReturn("event_count");
+    Mockito.when(intProp.parseOntologyType())
+      .thenReturn(com.qlangtech.tis.plugin.ontology.OntologyType.INTEGER);
+
+    List<com.qlangtech.tis.plugin.ontology.OntologyProperty> colsMeta =
+      java.util.Arrays.asList(dateProp, intProp);
+
+    Assert.assertNull("DATE 属性合法", TimelineLayer.timestampFieldTypeViolation("告警", colsMeta, "create_time"));
+
+    String violation = TimelineLayer.timestampFieldTypeViolation("告警", colsMeta, "event_count");
+    Assert.assertNotNull("INTEGER 属性必须被拦截", violation);
+    Assert.assertTrue("文案应含属性名便于定位：" + violation, violation.contains("event_count"));
+    Assert.assertTrue("文案应含实际类型：" + violation, violation.contains("Integer"));
+
+    Assert.assertNull("属性不在清单（被删/改名）不越权拦截",
+      TimelineLayer.timestampFieldTypeViolation("告警", colsMeta, "removed_prop"));
+    Assert.assertNull("blank timestampField 不校验",
+      TimelineLayer.timestampFieldTypeViolation("告警", colsMeta, null));
+  }
+
+  /**
+   * 时间型候选过滤：{@code WidgetOptionHelper.retainTimeOptions} 只留
+   * {@code EndType.DataTypeTime}（DATE/TIMESTAMP）的选项。
+   */
+  @Test
+  public void timeOptionsRetainOnlyTemporal() {
+    com.qlangtech.tis.manage.common.OptionWithEndType date =
+      new com.qlangtech.tis.manage.common.OptionWithEndType("下单时间", "create_time",
+        com.qlangtech.tis.plugin.IEndTypeGetter.EndType.DataTypeTime);
+    com.qlangtech.tis.manage.common.OptionWithEndType count =
+      new com.qlangtech.tis.manage.common.OptionWithEndType("数量", "event_count",
+        com.qlangtech.tis.plugin.IEndTypeGetter.EndType.DataTypeInteger);
+
+    java.util.List<com.qlangtech.tis.manage.common.OptionWithEndType> retained =
+      com.qlangtech.tis.plugin.ontology.workshop.widget.impl.WidgetOptionHelper
+        .retainTimeOptions(java.util.Arrays.asList(date, count));
+    Assert.assertEquals("混入的数值属性必须被过滤掉", 1, retained.size());
+    Assert.assertEquals("只应留下时间型选项", "create_time", retained.get(0).getValue());
+
+    Assert.assertTrue("null 入参返回空列表",
+      com.qlangtech.tis.plugin.ontology.workshop.widget.impl.WidgetOptionHelper
+        .retainTimeOptions(null).isEmpty());
   }
 
   // ==================================================================

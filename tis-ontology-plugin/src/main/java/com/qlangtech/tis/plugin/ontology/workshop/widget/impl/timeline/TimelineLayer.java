@@ -1,5 +1,6 @@
 package com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline;
 
+import com.alibaba.citrus.turbine.Context;
 import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.Describable;
 import com.qlangtech.tis.extension.DescriptorUseableShortComment;
@@ -9,8 +10,14 @@ import com.qlangtech.tis.plugin.MultiDescribleElementSetSelector;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.ontology.OntologyProperty;
+import com.qlangtech.tis.plugin.ontology.OntologyType;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
+import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopVariable;
+import com.qlangtech.tis.plugin.ontology.workshop.model.variable.ObjectSetVariable;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.WidgetOptionHelper;
+import com.qlangtech.tis.runtime.module.misc.IControlMsgHandler;
+import org.apache.commons.lang3.StringUtils;
 
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -58,6 +65,7 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
     public static final String KEY_DISPLAY_PROPERTIES = "displayProperties";
     public static final String KEY_EVENT_COLOR = "eventColor";
     public static final String KEY_SELECTION_VAR = "selectionVar";
+    public static final String KEY_TIME_FORMAT = "timeFormat";
 
     /**
      * 数据输入来源 —— 本图层的事件从哪个<b>对象集合定义</b>型变量来。
@@ -139,9 +147,69 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
     @FormField(ordinal = 8, type = FormFieldType.SELECTABLE)
     public String selectionVar;
 
+    /**
+     * 事件时间的显示格式 —— 前端把行内时间戳按此格式渲染（默认「日期时间（2026-09-23 14:30）」，
+     * 取代旧的英文 medium 格式）。各常量的括号示例即实际显示效果，前端按常量名映射到
+     * 具体的格式串（映射表在 {@code timeline.component.ts} 的 {@code TIME_FORMAT_PIPE_MAP}）。
+     */
+    @FormField(ordinal = 9, type = FormFieldType.ENUM)
+    public EventTimeFormat timeFormat = EventTimeFormat.DATETIME_MINUTE;
+
     @Override
     public String identityValue() {
         return this.title;
+    }
+
+    /**
+     * {@link #timestampField} 的类型校验谓词：必须是时间相关类型（{@link OntologyType#DATE} /
+     * {@link OntologyType#TIMESTAMP}），否则返回可直接展示给用户的错误描述，合法返回 {@code null}。
+     *
+     * <p>判据与文案范式照抄 {@code AggregationPushdownPlanner#checkTemporalX}。三个消费方共用
+     * 本谓词：保存期 {@code validateAll}（红字挂 timestampField）、取数期 {@code fetchLayer}
+     * （兜住绕过表单直调与属性事后改型）、单测（Mockito 直构 {@link OntologyProperty} 三分支）。
+     *
+     * <p>属性不在清单里时返回 {@code null}：属性被删/改名是另一个错误域（级联候选会把它
+     * 挤掉），这里不越权拦截。
+     */
+    public static String timestampFieldTypeViolation(String layerTitle, List<OntologyProperty> colsMeta,
+                                                     String timestampField) {
+        if (StringUtils.isBlank(timestampField) || colsMeta == null) {
+            return null;
+        }
+        OntologyProperty target = colsMeta.stream()
+                .filter(p -> p != null && timestampField.equals(p.getName()))
+                .findFirst().orElse(null);
+        if (target == null) {
+            return null;
+        }
+        OntologyType type = target.parseOntologyType();
+        if (type == OntologyType.DATE || type == OntologyType.TIMESTAMP) {
+            return null;
+        }
+        return "图层'" + layerTitle + "'的时间戳属性'" + timestampField + "'是 " + type.getLiteria()
+                + " 类型，必须是日期或时间戳类型（时间轴按它定位与排序，其它类型无法解析成时间）";
+    }
+
+    /**
+     * 事件时间的显示格式。
+     */
+    public enum EventTimeFormat implements DescriptorUseableShortComment {
+        DATE("日期（2026-09-23）"),
+        DATETIME_MINUTE("日期时间（2026-09-23 14:30）"),
+        DATETIME_SECOND("日期时间（2026-09-23 14:30:25）"),
+        TIME_ONLY("仅时间（14:30:25）"),
+        MONTH_DAY_TIME("月日时间（09-23 14:30）");
+
+        private final String comment;
+
+        EventTimeFormat(String comment) {
+            this.comment = comment;
+        }
+
+        @Override
+        public String shortComment() {
+            return comment;
+        }
     }
 
     /**
@@ -205,7 +273,9 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
             //   ② titleProperty                       —— titleMode=PROPERTY 时的标题属性
             //   ③ displayProperties[].property        —— 每一行的展示属性
             //      （'[]' 表示逐行回填，解析点只在前端 item-prop-val.component.ts#propValChange）
-            // 若将来某目标候选形态不同，再改用 render(toField, fn) 逐字段覆盖。
+            // timestampField 随后用 render(toField, fn) 逐字段覆盖（先例 ChartLayer.java:202-208
+            // 注释明言的扩展点）：时间轴字段只能选 DATE/TIMESTAMP 属性（选了数值/字符串属性，
+            // 前端归一时间戳必然失败），故下拉只列时间型候选；标题属性与展示属性保持全量。
             this.valueChangePipe(KEY_DATA_SOURCE_VAR, //
                             KEY_TIMESTAMP_FIELD, //
                             KEY_TITLE_PROPERTY, //
@@ -216,6 +286,14 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
                             return Collections.emptyList();
                         }
                         return WidgetOptionHelper.getObjectPropertyOptions(
+                                selectedVar, OntologyPluginMeta.createPluginMeta(pluginMeta));
+                    }) //
+                    .render(KEY_TIMESTAMP_FIELD, (pluginMeta, params) -> {
+                        String selectedVar = params.getString(KEY_DATA_SOURCE_VAR);
+                        if (selectedVar == null) {
+                            return Collections.emptyList();
+                        }
+                        return WidgetOptionHelper.getTimePropertyOptions(
                                 selectedVar, OntologyPluginMeta.createPluginMeta(pluginMeta));
                     });
 
@@ -233,6 +311,45 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
         @Override
         public String shortComment() {
             return "时间线图层";
+        }
+
+        /**
+         * 保存期校验 {@link TimelineLayer#timestampField} 必须是时间相关类型
+         * （{@code DATE} / {@code TIMESTAMP}）。
+         *
+         * <p>候选侧已经只列时间型属性（级联 render 的逐字段覆盖），本道拦截的是
+         * 绕过下拉的写入路径（AI 生成、旧数据在属性改型后重存）。类型错配的判据
+         * 与文案由 {@link TimelineLayer#timestampFieldTypeViolation} 提供（与取数期
+         * {@code fetchLayer} 的兜底共用同一谓词）。
+         *
+         * <p>宽跳过口径：数据源变量被删/类型不符/取不到 schema 时<b>不</b>在这里拦 ——
+         * 那些是数据源绑定自己的错误域（取数期 {@code loadDetail} 会报），保存期
+         * 越权拦截会把「改个标题」这种无关编辑也堵死。先例 {@code Range4TimeStamp}
+         * （嵌套 Describable 自带 validateAll，红字挂到具体字段）。
+         */
+        @Override
+        protected boolean validateAll(IControlMsgHandler msgHandler, Context context,
+                                      PostFormVals postFormVals) {
+            TimelineLayer layer = postFormVals.newInstance();
+            if (StringUtils.isBlank(layer.dataSourceVar) || StringUtils.isBlank(layer.timestampField)) {
+                // 必填校验已管空值，类型核对无对象
+                return true;
+            }
+            try {
+                WorkshopVariable variable = WorkshopVariable.loadDetail(layer.dataSourceVar);
+                if (!(variable instanceof ObjectSetVariable objSetVar)) {
+                    return true;
+                }
+                String violation = TimelineLayer.timestampFieldTypeViolation(
+                        layer.title, objSetVar.getColsMeta(), layer.timestampField);
+                if (violation != null) {
+                    msgHandler.addFieldError(context, KEY_TIMESTAMP_FIELD, violation);
+                    return false;
+                }
+            } catch (Exception e) {
+                // 变量已删 / 数据源绑定不可解析：另一个错误域（取数期会报），不在类型校验里重复拦
+            }
+            return true;
         }
 
         @Override

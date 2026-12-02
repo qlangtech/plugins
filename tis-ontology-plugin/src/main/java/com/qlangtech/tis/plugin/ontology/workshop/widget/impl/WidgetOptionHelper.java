@@ -6,6 +6,7 @@ import com.qlangtech.tis.extension.DescriptorExtensionList;
 import com.qlangtech.tis.extension.util.PluginExtraProps;
 import com.qlangtech.tis.manage.common.Option;
 import com.qlangtech.tis.manage.common.OptionWithEndType;
+import com.qlangtech.tis.plugin.IEndTypeGetter;
 import com.qlangtech.tis.plugin.IdentityName;
 import com.qlangtech.tis.plugin.ds.DBIdentity;
 import com.qlangtech.tis.plugin.ontology.Ontology;
@@ -582,6 +583,35 @@ public class WidgetOptionHelper {
             logger.warn("对象集合变量 '{}' 无法推导属性清单，候选降级为空：{}", objectSetVarName, e.getMessage());
             return Collections.emptyList();
         }
+    }
+
+    /**
+     * 过滤出「时间相关类型」的属性选项（{@link IEndTypeGetter.EndType#DataTypeTime}，
+     * 即 DATE / TIMESTAMP）。
+     *
+     * <p>时间轴的定位与排序字段（{@code TimelineLayer.timestampField}）的候选只能来自
+     * 这一类：选了数值/字符串属性，前端把行值归一成时间戳必然失败（解析不出的行会被
+     * 丢弃，用户看到的是「时间线少了一半」这种静默缺数据）。纯静态以便单测直构
+     * {@link OptionWithEndType} 断言过滤行为。
+     */
+    public static List<OptionWithEndType> retainTimeOptions(List<OptionWithEndType> options) {
+        if (options == null || options.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return options.stream()
+                .filter(o -> o.endtype == IEndTypeGetter.EndType.DataTypeTime)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * 时间型属性候选：{@link #getObjectPropertyOptions(String, OntologyPluginMeta)} 的
+     * 时间过滤变体，供 {@code TimelineLayer.timestampField} 的级联 render 逐字段覆盖使用 ——
+     * 下拉里只出现 DATE / TIMESTAMP 属性，从源头避免「选了个 int 属性当时间轴」。
+     * 宽 catch 降级空列表的口径与原方法一致（渲染期降级，不阻断表单）。
+     */
+    public static List<OptionWithEndType> getTimePropertyOptions(
+            String objectSetVarName, OntologyPluginMeta pluginMeta) {
+        return retainTimeOptions(getObjectPropertyOptions(objectSetVarName, pluginMeta));
     }
 
     // ===============================================================

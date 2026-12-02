@@ -255,6 +255,16 @@ public class TimelineWidget extends WorkshopWidget {
                         + layer.dataSourceVar + "' is not an object set variable");
             }
 
+            // 运行期兜底：timestampField 必须是时间型属性（DATE/TIMESTAMP）。保存期
+            // validateAll 已拦，这里兜住绕过表单直调与「属性事后改型」——时间轴按它
+            // 定位与排序，非时间类型前端归一时间戳必然失败。判据与文案与保存期共用
+            // 同一谓词，范式照 checkTemporalX。
+            String typeViolation = TimelineLayer.timestampFieldTypeViolation(
+                    layer.title, objSetVar.getColsMeta(), layer.timestampField);
+            if (typeViolation != null) {
+                throw new IllegalStateException(typeViolation);
+            }
+
             Set<String> targetCols = new LinkedHashSet<>();
             targetCols.add(layer.timestampField);
             if (StringUtils.isNotBlank(layer.titleProperty)) {

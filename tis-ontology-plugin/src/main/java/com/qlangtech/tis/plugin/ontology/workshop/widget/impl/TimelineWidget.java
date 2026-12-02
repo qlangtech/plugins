@@ -58,6 +58,18 @@ public class TimelineWidget extends WorkshopWidget {
     public static final String KEY_LAYERS = "layers";
     public static final String KEY_EVENT_ORDER = "eventOrder";
     public static final String KEY_SHOW_LEGEND = "showLegend";
+    public static final String KEY_MAX_EVENTS = "maxEvents";
+
+    /**
+     * {@code maxEvents} 的默认值。
+     */
+    public static final int DEFAULT_MAX_EVENTS = 50;
+
+    /**
+     * {@code maxEvents} 的硬顶。与 {@code ObjectSetRowQuery.DEFAULT_MAX_ROWS} 对齐：
+     * 再大就退回「把整个对象集搬进浏览器」的旧形态，违背「数据库侧截取」的初衷。
+     */
+    public static final int MAX_EVENTS_LIMIT = 500;
 
     /**
      * 时间线图层列表 —— 一个图层 = 一份数据输入 + 一条按时间属性排序的事件流，
@@ -84,6 +96,32 @@ public class TimelineWidget extends WorkshopWidget {
      */
     @FormField(ordinal = 12, type = FormFieldType.ENUM)
     public Boolean showLegend = Boolean.TRUE;
+
+    /**
+     * 每个图层单次最多取回多少条事件。取数在服务端的 {@code get_data} 里按这个上限切页
+     * （{@code ObjectSetRowQuery.createCriteria} 的 maxRows → SQL LIMIT），排序也交给 SQL
+     * 在<b>整个</b>对象集上完成 —— 层内先 {@code ORDER BY timestampField} 再 LIMIT，
+     * 截到的是时间上最近（{@code NEWEST_FIRST}）或最旧（{@code OLDEST_FIRST}）的 N 条，
+     * 而不是「取一批回来再在浏览器里截」。
+     *
+     * <p>用 {@code Integer} 包装类型而非 {@code int}：XStream 反序列化不走构造器也不执行字段初值，
+     * 存量落盘 XML 里没有这个元素时 {@code int} 会得到 0（静默变成「一条都取不到」），
+     * {@code Integer} 至少能在这里看出是「没配」，由 {@link #resolveMaxEvents()} 兜底。
+     * 范式先例 {@code ObjectListWidget#maxObjects}。
+     */
+    @FormField(type = FormFieldType.INT_NUMBER, ordinal = 13, validate = {Validator.integer})
+    public Integer maxEvents = DEFAULT_MAX_EVENTS;
+
+    /**
+     * 生效的条数上限：null / 小于 1 → {@link #DEFAULT_MAX_EVENTS}，超过 {@link #MAX_EVENTS_LIMIT}
+     * 则饱和（夹取而非抛，同 {@code ObjectSetRowQuery#clampMaxRows} 的口径）。
+     */
+    public int resolveMaxEvents() {
+        if (this.maxEvents == null || this.maxEvents < 1) {
+            return DEFAULT_MAX_EVENTS;
+        }
+        return Math.min(this.maxEvents, MAX_EVENTS_LIMIT);
+    }
 
     /**
      * 事件在时间轴上的排列方向。
@@ -168,7 +206,7 @@ public class TimelineWidget extends WorkshopWidget {
                     new RelevantFieldsContextAttrValMap.RelevantFieldKeys(KEY_LAYERS) {
                         @Override
                         protected List<String> toFieldValiateRelevantKeysCreator(Descriptor descriptor) {
-                            return List.of(KEY_LAYERS, KEY_EVENT_ORDER, FIELD_CONDITIONAL_VISIBILITY);
+                            return List.of(KEY_LAYERS, KEY_EVENT_ORDER, KEY_MAX_EVENTS, FIELD_CONDITIONAL_VISIBILITY);
                         }
                     });
             if (!attrs.validate().isValid()) {
@@ -230,9 +268,12 @@ public class TimelineWidget extends WorkshopWidget {
                 }
             }
 
+            // ⚠️ 行数上限在数据库侧生效（createCriteria 的 maxRows → SQL LIMIT），
+            // 且与 setOrderBy 同一条 criteria：层内先 ORDER BY 再 LIMIT，
+            // 截到的是时间上最近/最旧的 N 条 —— 不要挪到前端截
             ObjectTypeBinding.DataSourceQueryCriteria criteria
                     = ObjectSetRowQuery.createCriteria(new ArrayList<>(targetCols), objSetVar.getIdentityPropName(),
-                    ObjectSetRowQuery.DEFAULT_MAX_ROWS);
+                    widget.resolveMaxEvents());
             // DB 侧排序：默认 NEWEST_FIRST（降序），OLDEST_FIRST 升序
             criteria.setOrderBy(layer.timestampField,
                     widget.eventOrder == TimelineWidget.EventOrder.OLDEST_FIRST);
@@ -246,7 +287,7 @@ public class TimelineWidget extends WorkshopWidget {
             // 前端标题三态里的 OBJECT_TITLE 需要行里的主键列名，后端明示下发（前端不猜）
             layerResult.put("identityProp", objSetVar.getIdentityPropName());
             layerResult.put("rows", rows);
-            layerResult.put("truncated", rows.size() >= ObjectSetRowQuery.DEFAULT_MAX_ROWS);
+            layerResult.put("truncated", rows.size() >= widget.resolveMaxEvents());
             return layerResult;
         }
 

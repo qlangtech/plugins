@@ -62,9 +62,9 @@ public class TestTimelineStructure {
    */
   @Test
   public void widgetOwnsOnlyLayerLevelFields() {
-    Assert.assertEquals("TimelineWidget 顶层应只有 layers / eventOrder / showLegend；"
+    Assert.assertEquals("TimelineWidget 顶层应只有 layers / eventOrder / showLegend / maxEvents；"
             + "顶层 dataSourceVar 已下沉到图层，mode（left/right/alternate）已随多图层单轴形态删除",
-      Set.of("layers", "eventOrder", "showLegend"),
+      Set.of("layers", "eventOrder", "showLegend", "maxEvents"),
       declaredFormFields(TimelineWidget.class));
 
     Assert.assertTrue("Timeline 应支持多图层",
@@ -111,6 +111,37 @@ public class TestTimelineStructure {
     Assert.assertEquals("Java 初值应与 json dftVal 一致",
       TimelineWidget.EventOrder.NEWEST_FIRST, widget.eventOrder);
     Assert.assertEquals("Java 初值应与 json dftVal 一致", Boolean.TRUE, widget.showLegend);
+
+    // maxEvents 的 json dftVal 是数字字面量，与 Java 初值同值
+    Assert.assertEquals("maxEvents.dftVal 必须与 Java 初值同值（数字字面量）",
+      (long) TimelineWidget.DEFAULT_MAX_EVENTS,
+      json.getJSONObject("maxEvents").getLongValue("dftVal"));
+  }
+
+  /**
+   * {@code maxEvents} 的夹取三分支：null / 非法值 → 默认，超硬顶 → 饱和，合法值原样。
+   *
+   * <p>白名单若漏掉 maxEvents，字段恒为 null —— 上限配置静默失效、永远回落默认值。
+   * resolveMaxEvents 的兜底让它不炸，但配置形同虚设，故白名单断言独立存在（见
+   * {@link #layersAndEventOrderAreInGetDataWhitelist()}）。
+   */
+  @Test
+  public void maxEventsIsClamped() {
+    TimelineWidget widget = new TimelineWidget();
+    widget.maxEvents = null;
+    Assert.assertEquals("null → 默认 50（XStream 不跑字段初值的兜底）",
+      TimelineWidget.DEFAULT_MAX_EVENTS, widget.resolveMaxEvents());
+
+    widget.maxEvents = 0;
+    Assert.assertEquals("0 → 默认 50（0 会静默变成一条都取不到）",
+      TimelineWidget.DEFAULT_MAX_EVENTS, widget.resolveMaxEvents());
+
+    widget.maxEvents = TimelineWidget.MAX_EVENTS_LIMIT + 1;
+    Assert.assertEquals("超硬顶 → 饱和夹取（不是抛，同 clampMaxRows 口径）",
+      TimelineWidget.MAX_EVENTS_LIMIT, widget.resolveMaxEvents());
+
+    widget.maxEvents = 5;
+    Assert.assertEquals("合法值原样", 5, widget.resolveMaxEvents());
   }
 
   // ==================================================================
@@ -298,9 +329,10 @@ public class TestTimelineStructure {
     String src = readSources();
     Assert.assertTrue("httpProcess 不再读 widget.layers —— 本条断言的前提变了，请复核",
       src.contains("widget.layers"));
-    Assert.assertTrue("layers/eventOrder 没进 get_data 白名单 —— 它们恒为 null，"
-        + "时间线永远空白且不报错",
-      src.contains("List.of(KEY_LAYERS, KEY_EVENT_ORDER"));
+    Assert.assertTrue("layers/eventOrder/maxEvents 没进 get_data 白名单 —— 它们恒为 null，"
+        + "时间线永远空白且不报错（maxEvents 恒为 null 时 resolveMaxEvents 兜底默认值，"
+        + "上限配置静默失效）",
+      src.contains("List.of(KEY_LAYERS, KEY_EVENT_ORDER, KEY_MAX_EVENTS"));
     Assert.assertTrue("白名单应带上 FIELD_CONDITIONAL_VISIBILITY（条件可见性闸门要读它）",
       src.contains("FIELD_CONDITIONAL_VISIBILITY"));
     // showLegend 纯前端渲染开关，反而不该进白名单（先例 ChartXYWidget 的 showLegend）

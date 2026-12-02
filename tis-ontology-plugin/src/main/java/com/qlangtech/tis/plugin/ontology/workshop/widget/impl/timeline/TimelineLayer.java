@@ -17,6 +17,7 @@ import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopVariable;
 import com.qlangtech.tis.plugin.ontology.workshop.model.variable.ObjectSetVariable;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.WidgetOptionHelper;
 import com.qlangtech.tis.runtime.module.misc.IControlMsgHandler;
+import com.qlangtech.tis.runtime.module.misc.IFieldErrorHandler;
 import org.apache.commons.lang3.StringUtils;
 
 import java.io.Serializable;
@@ -60,8 +61,6 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
     public static final String KEY_DATA_SOURCE_VAR = "dataSourceVar";
     public static final String KEY_TIMESTAMP_FIELD = "timestampField";
     public static final String KEY_TITLE_MODE = "titleMode";
-    public static final String KEY_TITLE_PROPERTY = "titleProperty";
-    public static final String KEY_CUSTOM_TITLE = "customTitle";
     public static final String KEY_DISPLAY_PROPERTIES = "displayProperties";
     public static final String KEY_EVENT_COLOR = "eventColor";
     public static final String KEY_SELECTION_VAR = "selectionVar";
@@ -90,28 +89,20 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
     public String timestampField;
 
     /**
-     * 事件标题的取值方式（对标 Palantir 的 <i>Event title</i> 三选一）。
+     * 事件标题的取值方式（对标 Palantir 的 <i>Event title</i> 三选一），三态多态：
+     * {@link ObjectTitleMode}（对象主键值）/ {@link PropertyTitleMode}（持 titleProperty）
+     * / {@link CustomTitleMode}（持 customTitle）。字段归各自子类后，「选了对象标题却
+     * 还留着自定义文本」这种状态在类型层面不可表示 —— 动因与范式见 {@link AbstractTitleMode}。
      *
-     * <p>三个来源字段（{@link #titleProperty} / {@link #customTitle}）平铺共存、没有
-     * 表单级显隐联动（先例 {@code ChartLayer#xAxisProperty} 与 {@code xAxisBucketing}），
-     * <b>渲染端必须严格按本字段取值、忽略另两个</b>，否则三个来源会互相覆盖出乱码标题。
+     * <p>表单初值走 {@code TimelineLayer.json} 的 {@code titleMode.dftVal = "Object Title"}
+     * （displayName 逐字匹配）；这里的 Java 初值只对代码里 new 出来的实例生效，
+     * XStream 反序列化由 {@link #readResolve()} 回填。
      */
-    @FormField(ordinal = 3, type = FormFieldType.ENUM)
-    public EventTitleMode titleMode = EventTitleMode.OBJECT_TITLE;
+    @FormField(ordinal = 3)
+    public AbstractTitleMode titleMode = new ObjectTitleMode();
 
-    /**
-     * 标题属性 —— {@code titleMode = PROPERTY} 时事件标题取行里该属性的值；
-     * 其余 mode 下<b>忽略</b>。候选随 {@link #dataSourceVar} 级联。
-     */
-    @FormField(ordinal = 4, type = FormFieldType.SELECTABLE)
-    public String titleProperty;
-
-    /**
-     * 自定义标题文本 —— {@code titleMode = CUSTOM} 时本图层全部事件显示这段固定文案；
-     * 其余 mode 下忽略。
-     */
-    @FormField(ordinal = 5, type = FormFieldType.INPUTTEXT)
-    public String customTitle;
+    // ordinal 4 / 5 留空：原 titleProperty / customTitle 已下沉到 PropertyTitleMode /
+    // CustomTitleMode 子类（按本包既有约定，删字段后序位留空、不重排）。
 
     /**
      * 事件展示属性列表 —— 卡片上逐行「属性名: 值」展示的属性（对标 Palantir 的
@@ -219,7 +210,7 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
      */
     private Object readResolve() {
         if (this.titleMode == null) {
-            this.titleMode = EventTitleMode.OBJECT_TITLE;
+            this.titleMode = new ObjectTitleMode();
         }
         if (this.displayProperties == null) {
             this.displayProperties = new ArrayList<>();
@@ -228,26 +219,6 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
             this.eventColor = new DefaultEventColor();
         }
         return this;
-    }
-
-    /**
-     * 事件标题的取值方式。
-     */
-    public enum EventTitleMode implements DescriptorUseableShortComment {
-        OBJECT_TITLE("对象标题"),
-        PROPERTY("属性值"),
-        CUSTOM("自定义文本");
-
-        private final String comment;
-
-        EventTitleMode(String comment) {
-            this.comment = comment;
-        }
-
-        @Override
-        public String shortComment() {
-            return comment;
-        }
     }
 
     @TISExtension
@@ -264,13 +235,14 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
             // === 级联属性字段：初始为空（未选 dataSourceVar 时无候选）===
             // 必须注册：SELECTABLE 字段未注册会让 DescriptorsJSON.getSelectOptions 直接抛异常，
             // 整张表单打不开。先例 ChartLayer.xAxisProperty。
+            // （titleProperty 已下沉到 PropertyTitleMode 子类，空候选注册移到那边。）
             this.registerSelectOptions(KEY_TIMESTAMP_FIELD, Collections::emptyList);
-            this.registerSelectOptions(KEY_TITLE_PROPERTY, Collections::emptyList);
 
             // 同一个 fromField 驱动三个目标（候选完全相同，共用一次广播 render，
             // ValueChangePipe 对广播只调用一次；先例 ChartLayer 的三目标级联）：
             //   ① timestampField                      —— 事件定位/排序的时间属性（同层普通字段）
-            //   ② titleProperty                       —— titleMode=PROPERTY 时的标题属性
+            //   ② titleMode.titleProperty             —— PropertyTitleMode 子类里的标题属性
+            //      （三段路径穿越多态子表单，先例 ChartLayer 的 series[].aggregation.property）
             //   ③ displayProperties[].property        —— 每一行的展示属性
             //      （'[]' 表示逐行回填，解析点只在前端 item-prop-val.component.ts#propValChange）
             // timestampField 随后用 render(toField, fn) 逐字段覆盖（先例 ChartLayer.java:202-208
@@ -278,7 +250,7 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
             // 前端归一时间戳必然失败），故下拉只列时间型候选；标题属性与展示属性保持全量。
             this.valueChangePipe(KEY_DATA_SOURCE_VAR, //
                             KEY_TIMESTAMP_FIELD, //
-                            KEY_TITLE_PROPERTY, //
+                            KEY_TITLE_MODE + "." + PropertyTitleMode.KEY_TITLE_PROPERTY, //
                             KEY_DISPLAY_PROPERTIES + "[]." + EventDisplayProperty.KEY_PROPERTY) //
                     .render((pluginMeta, params) -> {
                         String selectedVar = params.getString(KEY_DATA_SOURCE_VAR);
@@ -313,6 +285,11 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
             return "时间线图层";
         }
 
+        @Override
+        public boolean validateCustomerField(IFieldErrorHandler msgHandler, Context context, String fieldName, String value) {
+            return super.validateCustomerField(msgHandler, context, fieldName, value);
+        }
+
         /**
          * 保存期校验 {@link TimelineLayer#timestampField} 必须是时间相关类型
          * （{@code DATE} / {@code TIMESTAMP}）。
@@ -335,20 +312,22 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
                 // 必填校验已管空值，类型核对无对象
                 return true;
             }
-            try {
-                WorkshopVariable variable = WorkshopVariable.loadDetail(layer.dataSourceVar);
-                if (!(variable instanceof ObjectSetVariable objSetVar)) {
-                    return true;
-                }
-                String violation = TimelineLayer.timestampFieldTypeViolation(
-                        layer.title, objSetVar.getColsMeta(), layer.timestampField);
-                if (violation != null) {
-                    msgHandler.addFieldError(context, KEY_TIMESTAMP_FIELD, violation);
-                    return false;
-                }
-            } catch (Exception e) {
-                // 变量已删 / 数据源绑定不可解析：另一个错误域（取数期会报），不在类型校验里重复拦
+            // try {
+            WorkshopVariable variable = WorkshopVariable.loadDetail(layer.dataSourceVar);
+            if (!(variable instanceof ObjectSetVariable objSetVar)) {
+                return true;
             }
+            String violation = TimelineLayer.timestampFieldTypeViolation(
+                    layer.title, objSetVar.getColsMeta(), layer.timestampField);
+            if (violation != null) {
+                msgHandler.addFieldError(context, KEY_TIMESTAMP_FIELD, violation);
+                return false;
+            }
+
+//            } catch (Exception e) {
+            // 不要吃掉异常
+//                // 变量已删 / 数据源绑定不可解析：另一个错误域（取数期会报），不在类型校验里重复拦
+//            }
             return true;
         }
 
@@ -359,12 +338,14 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
 
         @Override
         public List<ColConfig> colsConfig() {
-            // width 是百分比（见前端 MultiChildViewDescriptor.colWidth）
+            // width 是百分比（见前端 MultiChildViewDescriptor.colWidth）。
+            // titleMode 是多态字段，不进表格列（先例 ChartLayer.colsConfig 不放 layerType /
+            // xAxisBucketing），腾出的宽度给 timeFormat。
             return Lists.newArrayList(
                     new ColConfig("title", 25).setClickable(),
-                    new ColConfig(KEY_TIMESTAMP_FIELD, 30),
-                    new ColConfig(KEY_TITLE_MODE, 20),
-                    new ColConfig(KEY_SELECTION_VAR, 25));
+                    new ColConfig(KEY_TIMESTAMP_FIELD, 35),
+                    new ColConfig(KEY_TIME_FORMAT, 20),
+                    new ColConfig(KEY_SELECTION_VAR, 20));
         }
 
         @Override

@@ -17,6 +17,7 @@ import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopVariable;
 import com.qlangtech.tis.plugin.ontology.workshop.model.variable.ObjectSetVariable;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.WorkshopWidget;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline.EventDisplayProperty;
+import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline.PropertyTitleMode;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline.TimelineLayer;
 import com.qlangtech.tis.plugin.workshop.widget.IWorkshopWidget;
 import com.qlangtech.tis.runtime.module.misc.IControlMsgHandler;
@@ -267,8 +268,10 @@ public class TimelineWidget extends WorkshopWidget {
 
             Set<String> targetCols = new LinkedHashSet<>();
             targetCols.add(layer.timestampField);
-            if (StringUtils.isNotBlank(layer.titleProperty)) {
-                targetCols.add(layer.titleProperty);
+            // 标题属性已下沉到 PropertyTitleMode 子类（titleMode 多态）：仅该 impl 时才需要取列
+            if (layer.titleMode instanceof PropertyTitleMode propertyTitle
+                    && StringUtils.isNotBlank(propertyTitle.titleProperty)) {
+                targetCols.add(propertyTitle.titleProperty);
             }
             if (layer.displayProperties != null) {
                 for (EventDisplayProperty dp : layer.displayProperties) {

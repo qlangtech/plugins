@@ -1,0 +1,7 @@
+{
+  "customTitle": {
+    "label": "自定义标题",
+    "help": "本图层全部事件统一显示这段固定文案",
+    "placeholder": "如：系统告警"
+  }
+}

@@ -11,8 +11,12 @@ import com.qlangtech.tis.plugin.annotation.Validator;
 import com.qlangtech.tis.plugin.ontology.workshop.TisPluginFormTestSupport;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.TimelineWidget;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline.AbstractEventColor;
+import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline.AbstractTitleMode;
+import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline.CustomTitleMode;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline.DefaultEventColor;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline.EventDisplayProperty;
+import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline.ObjectTitleMode;
+import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline.PropertyTitleMode;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline.StaticEventColor;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.timeline.TimelineLayer;
 import com.qlangtech.tis.plugin.utils.InputColor;
@@ -151,13 +155,14 @@ public class TestTimelineStructure {
 
   /**
    * 图层字段集合与关键形态：数据源与时间属性同层扁平（级联的硬前提）、
-   * 标题三态字段齐备、选中写回允许留空。
+   * 标题三态已多态化（titleProperty/customTitle 下沉子类）、选中写回允许留空。
    */
   @Test
   public void layerCarriesDataBindingAndTitleTriad() {
-    Assert.assertEquals("TimelineLayer 字段集合应与设计一致",
-      Set.of("title", "dataSourceVar", "timestampField", "titleMode", "titleProperty",
-        "customTitle", "displayProperties", "eventColor", "selectionVar", "timeFormat"),
+    Assert.assertEquals("TimelineLayer 字段集合应与设计一致"
+            + "（titleProperty/customTitle 已下沉到 PropertyTitleMode/CustomTitleMode 子类）",
+      Set.of("title", "dataSourceVar", "timestampField", "titleMode",
+        "displayProperties", "eventColor", "selectionVar", "timeFormat"),
       declaredFormFields(TimelineLayer.class));
 
     Assert.assertTrue("title 是 identity（图层列表的行身份）",
@@ -176,8 +181,9 @@ public class TestTimelineStructure {
       Arrays.asList(formFieldOf(TimelineLayer.class, "timestampField").validate())
         .contains(Validator.require));
 
-    Assert.assertEquals("titleMode 必须是 ENUM（对象标题/属性值/自定义文本三选一）",
-      FormFieldType.ENUM, formFieldOf(TimelineLayer.class, "titleMode").type());
+    // titleMode 已多态化：宿主声明抽象基类类型（这是 TIS 渲染 impl 选择器的前提）
+    Assert.assertEquals("titleMode 应声明为抽象基类类型（多态）",
+      AbstractTitleMode.class, fieldType(TimelineLayer.class, "titleMode"));
 
     // 选中写回：留空合法（Palantir 的 Active object 本就是 Optional）
     Assert.assertEquals("selectionVar 必须是 SELECTABLE（候选是当前 Module 的 OBJECT_SET 变量）",
@@ -188,9 +194,87 @@ public class TestTimelineStructure {
   }
 
   /**
-   * {@code timestampField} / {@code titleProperty} / {@code displayProperties[].property}
-   * 的候选必须随图层 {@code dataSourceVar} 级联，toField 逐字核对
-   * （{@code []} 是前端 propValChange 的语法标记，写错一个字符就是静默失效）。
+   * 事件标题三态多态：抽象零字段基类 + 三个子类各持自己的字段。
+   *
+   * <p>由平铺 ENUM + 两个旁挂字段改造而来 —— 那种形态下「选了对象标题却还留着自定义文本」
+   * 的落盘状态是合法的，渲染端必须靠纪律「严格按 mode 忽略另两个字段」。多态化后该状态
+   * 在类型层面不可表示。范式照 {@code chartxy.AbstractLegendConfig} / {@code AbstractLayerType}。
+   */
+  @Test
+  public void titleModeIsPolymorphicAndSubclassesOwnTheirFields() throws Exception {
+    assertAbstractParentWithNoFields(AbstractTitleMode.class);
+
+    // 三个子类的字段切分：ObjectTitleMode 零字段 / PropertyTitleMode 持标题属性 / CustomTitleMode 持文本
+    Assert.assertEquals("对象标题子类应是零字段（取主键行值，列由后端 identityProp 下发）",
+      0, declaredFormFields(ObjectTitleMode.class).size());
+    Assert.assertNull("零字段的 ObjectTitleMode 不应有 .json",
+      TisPluginFormTestSupport.formResource(ObjectTitleMode.class.getName()));
+
+    Assert.assertEquals("属性值子类应只持有标题属性字段",
+      Set.of("titleProperty"), declaredFormFields(PropertyTitleMode.class));
+    Assert.assertEquals("标题属性必须是 SELECTABLE：INPUTTEXT 时级联结果无处落地",
+      FormFieldType.SELECTABLE, formFieldOf(PropertyTitleMode.class, "titleProperty").type());
+    Assert.assertNotNull("PropertyTitleMode.json 应存在（titleProperty 的文案从这里下发）",
+      TisPluginFormTestSupport.formResource(PropertyTitleMode.class.getName()));
+
+    Assert.assertEquals("自定义文本子类应只持有标题文本字段",
+      Set.of("customTitle"), declaredFormFields(CustomTitleMode.class));
+    Assert.assertNotNull("CustomTitleMode.json 应存在（customTitle 的文案从这里下发）",
+      TisPluginFormTestSupport.formResource(CustomTitleMode.class.getName()));
+
+    // 默认子类：Java 初值 + json dftVal 必须逐字等于 displayName（前端按它预选 impl）
+    Assert.assertEquals("TimelineLayer.titleMode 的 Java 初值应为默认子类",
+      ObjectTitleMode.class, new TimelineLayer().titleMode.getClass());
+    Assert.assertEquals("TimelineLayer.json 的 titleMode.dftVal 必须逐字等于默认子类的 displayName",
+      TisPluginFormTestSupport.descriptorOf(ObjectTitleMode.class).getDisplayName(),
+      formResourceOf(TimelineLayer.class).getJSONObject("titleMode").getString("dftVal"));
+  }
+
+  /**
+   * {@code PropertyTitleMode.titleProperty} 的候选必须由宿主级联管道以<b>三段路径</b>
+   * （{@code titleMode.titleProperty}）回填；本类 descriptor 必须空候选注册
+   * （SELECTABLE 未注册会让整张表单打不开）。
+   */
+  @Test
+  public void propertyTitleModeCascadesViaThreeSegmentPath() {
+    // 宿主级联 toField：timestampField / titleMode.titleProperty（三段）/ displayProperties[].property
+    Descriptor<?> layerDescriptor;
+    try {
+      layerDescriptor = new TimelineLayer.DescriptorImpl();
+    } catch (Throwable t) {
+      throw new AssertionError("TimelineLayer.DescriptorImpl 应可无参实例化", t);
+    }
+    com.qlangtech.tis.extension.ValueChangePipe pipe =
+      layerDescriptor.getValueChangePipe(TimelineLayer.KEY_DATA_SOURCE_VAR, false);
+    Assert.assertNotNull("TimelineLayer.DescriptorImpl 必须为 dataSourceVar 注册 valueChangePipe", pipe);
+    Assert.assertArrayEquals("dataSourceVar 的级联目标应是「时间属性 + 三段标题属性 + 每行展示属性」",
+      new String[]{TimelineLayer.KEY_TIMESTAMP_FIELD,
+        TimelineLayer.KEY_TITLE_MODE + "." + PropertyTitleMode.KEY_TITLE_PROPERTY,
+        TimelineLayer.KEY_DISPLAY_PROPERTIES + "[]." + EventDisplayProperty.KEY_PROPERTY},
+      pipe.getToField());
+
+    // 子表单元素 descriptor：SELECTABLE 字段空候选注册（未注册时表单打不开）
+    Descriptor<?> descriptor;
+    try {
+      descriptor = new PropertyTitleMode.DefaultDescriptor();
+    } catch (Throwable t) {
+      throw new AssertionError("PropertyTitleMode.DefaultDescriptor 应可无参实例化", t);
+    }
+    try {
+      descriptor.getSelectOptions(PropertyTitleMode.KEY_TITLE_PROPERTY);
+    } catch (IllegalStateException e) {
+      Assert.assertFalse("PropertyTitleMode 未为 titleProperty registerSelectOptions —— 表单会报错："
+          + e.getMessage(),
+        String.valueOf(e.getMessage()).contains("has not been register"));
+    } catch (Throwable ignored) {
+      // 已注册，仅选项求值需要 TIS 运行期上下文
+    }
+  }
+
+  /**
+   * {@code timestampField} / {@code displayProperties[].property}
+   * 的候选必须随图层 {@code dataSourceVar} 级联（toField 的逐字核对见
+   * {@link #propertyTitleModeCascadesViaThreeSegmentPath()}，含三段标题属性路径）。
    */
   @Test
   public void layerPropertyCascadesFromDataSourceVar() {
@@ -201,18 +285,12 @@ public class TestTimelineStructure {
       throw new AssertionError("TimelineLayer.DescriptorImpl 应可无参实例化（TIS 反射创建 descriptor 的前提）", t);
     }
 
-    ValueChangePipe pipe = descriptor.getValueChangePipe(TimelineLayer.KEY_DATA_SOURCE_VAR, false);
-    Assert.assertNotNull("TimelineLayer.DescriptorImpl 必须为 dataSourceVar 注册 valueChangePipe", pipe);
-    Assert.assertArrayEquals("dataSourceVar 的级联目标应是「时间属性 + 标题属性 + 每行展示属性」",
-      new String[]{TimelineLayer.KEY_TIMESTAMP_FIELD,
-        TimelineLayer.KEY_TITLE_PROPERTY,
-        TimelineLayer.KEY_DISPLAY_PROPERTIES + "[]." + EventDisplayProperty.KEY_PROPERTY},
-      pipe.getToField());
-
-    // 四个 SELECTABLE 字段都必须注册选项供给：未注册时 DescriptorsJSON.getSelectOptions 抛
+    // 三个 SELECTABLE 字段都必须注册选项供给：未注册时 DescriptorsJSON.getSelectOptions 抛
     // "has not been register"，整张表单打不开。求值本身需要运行期上下文，故只认「未注册」这条报错。
+    // （titleProperty 的注册已移到 PropertyTitleMode.DefaultDescriptor，见
+    // propertyTitleModeCascadesViaThreeSegmentPath。）
     for (String field : List.of(TimelineLayer.KEY_DATA_SOURCE_VAR, TimelineLayer.KEY_TIMESTAMP_FIELD,
-      TimelineLayer.KEY_TITLE_PROPERTY, TimelineLayer.KEY_SELECTION_VAR)) {
+      TimelineLayer.KEY_SELECTION_VAR)) {
       try {
         descriptor.getSelectOptions(field);
       } catch (IllegalStateException e) {
@@ -223,14 +301,8 @@ public class TestTimelineStructure {
       }
     }
 
-    // titleMode.dftVal 与 Java 初值同值（Enum 常量名，不是中文 label）
+    // timeFormat 的 dftVal 是常量名且与 Java 初值同值
     JSONObject layerJson = formResourceOf(TimelineLayer.class);
-    Assert.assertEquals("titleMode.dftVal 必须是枚举常量名",
-      TimelineLayer.EventTitleMode.OBJECT_TITLE.name(), layerJson.getJSONObject("titleMode").getString("dftVal"));
-    Assert.assertEquals("Java 初值应与 json dftVal 一致",
-      TimelineLayer.EventTitleMode.OBJECT_TITLE, new TimelineLayer().titleMode);
-
-    // timeFormat 同款：dftVal 是常量名且与 Java 初值同值
     Assert.assertEquals("timeFormat.dftVal 必须是枚举常量名",
       TimelineLayer.EventTimeFormat.DATETIME_MINUTE.name(), layerJson.getJSONObject("timeFormat").getString("dftVal"));
     Assert.assertEquals("timeFormat Java 初值应与 json dftVal 一致",
@@ -429,6 +501,11 @@ public class TestTimelineStructure {
       MultiDescribleElementSetSelector.MultiDescribleElementDescriptor.class);
     assertIsExtensionDescriptor(StaticEventColor.DefaultDescriptor.class, AbstractEventColor.BasicDescriptor.class);
     assertIsExtensionDescriptor(DefaultEventColor.DefaultDescriptor.class, AbstractEventColor.BasicDescriptor.class);
+    // 标题三态多态（titleMode 是单体嵌套子表单，descriptor 都是 BasicDescriptor ——
+    // MultiDescribleElementDescriptor 是 MULTI_DESCRIBLE_PLUGIN 列表元素专用）
+    assertIsExtensionDescriptor(ObjectTitleMode.DefaultDescriptor.class, AbstractTitleMode.BasicDescriptor.class);
+    assertIsExtensionDescriptor(PropertyTitleMode.DefaultDescriptor.class, AbstractTitleMode.BasicDescriptor.class);
+    assertIsExtensionDescriptor(CustomTitleMode.DefaultDescriptor.class, AbstractTitleMode.BasicDescriptor.class);
   }
 
   // ==================================================================
@@ -441,12 +518,14 @@ public class TestTimelineStructure {
   @Test
   public void touchedClassesHaveExpectedFormResources() {
     for (Class<?> clazz : List.of(
-      TimelineWidget.class, TimelineLayer.class, EventDisplayProperty.class, StaticEventColor.class)) {
+      TimelineWidget.class, TimelineLayer.class, EventDisplayProperty.class, StaticEventColor.class,
+      PropertyTitleMode.class, CustomTitleMode.class)) {
       String path = "/" + clazz.getName().replace('.', '/') + ".json";
       Assert.assertNotNull("缺少表单资源 " + path + "（表单的 help/placeholder 文案不会下发）",
         clazz.getResourceAsStream(path));
     }
-    for (Class<?> clazz : List.of(AbstractEventColor.class, DefaultEventColor.class)) {
+    for (Class<?> clazz : List.of(AbstractEventColor.class, DefaultEventColor.class,
+      AbstractTitleMode.class, ObjectTitleMode.class)) {
       String path = "/" + clazz.getName().replace('.', '/') + ".json";
       Assert.assertNull(clazz.getSimpleName() + " 没有任何 @FormField 字段，不应有 "
         + path + "（有 json 意味着有人给它加了字段却没更新本断言）",

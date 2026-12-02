@@ -93,16 +93,18 @@ public class TestPromptBuilder {
         Assert.assertTrue("应含 variable profile",
                 prompt.contains("com.qlangtech.tis.plugin.ontology.workshop.model.variable.ObjectSetVariable"));
         Assert.assertTrue("应含 OBJECT_SET 绑定角色", prompt.contains("OBJECT_SET：对象集合"));
-        // 绑定类型契约（step-15 核对纠正：图表数据源在 ChartLayer.dataSourceVar 且为 OBJECT_SET，
-        // TIME_SERIES_SET 只属于 TimelineWidget——不得再出现旧的错误契约）
+        // 绑定类型契约（step-15 核对纠正：图表数据源在 ChartLayer.dataSourceVar 且为 OBJECT_SET；
+        // Timeline 多图层改造后数据源/选中写回都在图层上，也只接受 OBJECT_SET）
         Assert.assertTrue("应含表格/列表绑定契约",
                 prompt.contains("ObjectTableWidget.objectSetVar / ObjectListWidget.objectSetVar ← OBJECT_SET"));
         Assert.assertTrue("应含图表绑定契约",
                 prompt.contains("ChartXYWidget.layers[].dataSourceVar ← OBJECT_SET"));
         Assert.assertTrue("应含过滤器绑定契约",
                 prompt.contains("FilterListWidget.filterOutputVar ← OBJECT_SET_FILTER"));
-        Assert.assertTrue("应含时间线绑定契约",
-                prompt.contains("TimelineWidget.dataSourceVar ← TIME_SERIES_SET"));
+        Assert.assertTrue("应含时间线数据源绑定契约",
+                prompt.contains("TimelineWidget.layers[].dataSourceVar ← OBJECT_SET"));
+        Assert.assertTrue("应含时间线选中写回绑定契约",
+                prompt.contains("TimelineWidget.layers[].selectionVar ← OBJECT_SET"));
         Assert.assertFalse("不得再含旧的错误契约（ChartXY ← TIME_SERIES_SET）",
                 prompt.contains("ChartXYWidget ← TIME_SERIES_SET"));
         // 结构约束与命名规范

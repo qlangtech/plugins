@@ -102,7 +102,8 @@ public class PromptBuilder {
                   ChartXYWidget.layers[].dataSourceVar ← OBJECT_SET 类型变量
                   FilterListWidget.objectSetVar ← OBJECT_SET 类型变量
                   FilterListWidget.filterOutputVar ← OBJECT_SET_FILTER 类型变量
-                  TimelineWidget.dataSourceVar ← TIME_SERIES_SET 类型变量
+                  TimelineWidget.layers[].dataSourceVar ← OBJECT_SET 类型变量
+                  TimelineWidget.layers[].selectionVar ← OBJECT_SET 类型变量（可选，选中写回）
                 - identity 命名规范：小写字母开头的 snake_case，同模块内不与已有实例重名
 
                 # Action（数据操作）

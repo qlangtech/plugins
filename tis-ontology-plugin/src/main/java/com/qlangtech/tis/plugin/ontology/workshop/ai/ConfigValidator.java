@@ -229,8 +229,13 @@ public class ConfigValidator {
      *       <td>FilterListWidget.java:157 → getObjectSetVariableOptions</td></tr>
      *   <tr><td>FilterListWidget</td><td>filterOutputVar</td><td>OBJECT_SET_FILTER</td>
      *       <td>FilterListWidget.java:158 → getObjectSetFilterVariableOptions</td></tr>
-     *   <tr><td>TimelineWidget</td><td>dataSourceVar</td><td>TIME_SERIES_SET</td>
-     *       <td>TimelineWidget.java:80 → getTimeSeriesSetVariableOptions</td></tr>
+     *   <tr><td>TimelineWidget</td><td>layers[].dataSourceVar</td><td>OBJECT_SET（①）</td>
+     *       <td>TimelineLayer.DescriptorImpl → getObjectSetSourceVariableOptions；
+     *       数据源在图层不在 widget，Palantir Timeline 只吃 object set（TIME_SERIES_SET
+     *       顶层绑定已随多图层改造删除）</td></tr>
+     *   <tr><td>TimelineWidget</td><td>layers[].selectionVar</td><td>OBJECT_SET（可选）</td>
+     *       <td>TimelineLayer.DescriptorImpl → getObjectSetVariableOptions（含 ExternalInput，
+     *       「接收选中项」正是外部写入型的典型用法）</td></tr>
      * </table>
      *
      * ① 标注的「数据源」角色在运行期还有一条<b>定义方式级</b>约束（只接受
@@ -261,8 +266,10 @@ public class ConfigValidator {
                     EnumSet.of(VariableType.OBJECT_SET)),
             new BindingRule(FilterListWidget.class, "filterOutputVar",
                     EnumSet.of(VariableType.OBJECT_SET_FILTER)),
-            new BindingRule(TimelineWidget.class, "dataSourceVar",
-                    EnumSet.of(VariableType.TIME_SERIES_SET)));
+            new BindingRule(TimelineWidget.class, "layers[].dataSourceVar",
+                    EnumSet.of(VariableType.OBJECT_SET)),
+            new BindingRule(TimelineWidget.class, "layers[].selectionVar",
+                    EnumSet.of(VariableType.OBJECT_SET)));
 
     /**
      * 绑定规则行。

@@ -73,7 +73,9 @@ public class TestValidatorBindings {
 
     @Test
     public void testRuleTableFieldsExistOnRealClasses() throws Exception {
-        Assert.assertEquals("规则表应覆盖 10 条核对过的绑定", 10, ConfigValidator.BINDING_RULES.size());
+        Assert.assertEquals("规则表应覆盖 11 条核对过的绑定"
+                + "（Timeline 多图层改造后数据源与选中写回拆成两条）",
+          11, ConfigValidator.BINDING_RULES.size());
 
         for (ConfigValidator.BindingRule rule : ConfigValidator.BINDING_RULES) {
             String path = rule.fieldPath();
@@ -107,7 +109,8 @@ public class TestValidatorBindings {
         assertRule(ChartXYWidget.class, "layers[].dataSourceVar", VariableType.OBJECT_SET);
         assertRule(FilterListWidget.class, "objectSetVar", VariableType.OBJECT_SET);
         assertRule(FilterListWidget.class, "filterOutputVar", VariableType.OBJECT_SET_FILTER);
-        assertRule(TimelineWidget.class, "dataSourceVar", VariableType.TIME_SERIES_SET);
+        assertRule(TimelineWidget.class, "layers[].dataSourceVar", VariableType.OBJECT_SET);
+        assertRule(TimelineWidget.class, "layers[].selectionVar", VariableType.OBJECT_SET);
     }
 
     private static void assertRule(Class<?> host, String path, VariableType expected) {
@@ -203,7 +206,10 @@ public class TestValidatorBindings {
                 new WidgetBinding("w_table", ObjectTableWidget.class.getName(), "objectSetVar", "order_objects"),
                 new WidgetBinding("w_chart", ChartXYWidget.class.getName(), "layers[].dataSourceVar", "order_objects"),
                 new WidgetBinding("w_chart", ChartXYWidget.class.getName(), "layers[].selectionAsFilterVar", "order_filter"),
-                new WidgetBinding("w_timeline", TimelineWidget.class.getName(), "dataSourceVar", "orders_timeline"));
+                // Timeline 多图层改造：数据源与选中写回都在图层上，且只接受 OBJECT_SET
+                // （TIME_SERIES_SET 顶层绑定已删，Palantir Timeline 只吃 object set）
+                new WidgetBinding("w_timeline", TimelineWidget.class.getName(), "layers[].dataSourceVar", "order_objects"),
+                new WidgetBinding("w_timeline", TimelineWidget.class.getName(), "layers[].selectionVar", "order_objects"));
         Assert.assertTrue("全部合法绑定应通过: " + errorsText(bindings),
                 VALIDATOR.validateBindings(bindings, varPool()).isEmpty());
     }

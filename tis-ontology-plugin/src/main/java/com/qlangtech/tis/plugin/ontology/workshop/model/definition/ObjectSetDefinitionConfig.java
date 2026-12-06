@@ -12,6 +12,7 @@ import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
 import com.qlangtech.tis.plugin.ontology.impl.objtype.ObjectTypeBinding;
 import com.qlangtech.tis.plugin.ontology.impl.objtype.FilterOperator;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.WidgetOptionHelper;
+import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -174,7 +175,7 @@ public class ObjectSetDefinitionConfig extends VariableDefinitionConfig {
      * <h3>可选性</h3>
      * 不配置时行为与加此字段之前完全一致（只用 {@link #filters}），存量配置不受影响。
      */
-    @FormField(ordinal = 2,type = FormFieldType.SELECTABLE)
+    @FormField(ordinal = 2, type = FormFieldType.SELECTABLE)
     public String filterVar;
 
     /**
@@ -183,6 +184,22 @@ public class ObjectSetDefinitionConfig extends VariableDefinitionConfig {
     @Override
     public boolean isBackendComputed() {
         return false;
+    }
+
+    /**
+     * 三段：查询对象类型、静态过滤条件（折叠为条数）、级联的过滤器变量（配了才输出）。
+     * 与 {@link #resolveFilterCriteria()} 同一套空值跳过口径。
+     */
+    @Override
+    public StringBuffer getConfigDescription() {
+        StringBuffer d = new StringBuffer(literiaVal(this.objectType));
+        if (CollectionUtils.isNotEmpty(this.filters)) {
+            d.append(",filter:").append(this.filters.size());
+        }
+        if (StringUtils.isNotEmpty(this.filterVar)) {
+            d.append(",fVar:").append(this.filterVar);
+        }
+        return d;
     }
 
     @TISExtension

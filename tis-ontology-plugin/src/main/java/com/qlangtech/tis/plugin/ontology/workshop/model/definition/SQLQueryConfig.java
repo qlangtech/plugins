@@ -5,6 +5,7 @@ import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import org.apache.commons.lang3.StringUtils;
 
 import java.util.List;
 
@@ -42,6 +43,20 @@ public class SQLQueryConfig extends VariableDefinitionConfig {
   @Override
   public boolean isBackendComputed() {
     return true;
+  }
+
+  /**
+   * SQL 模板整段多行，截断保一行内可读；参数列表折叠为 {@code :p←v} 简写
+   * （见 {@link FunctionParamConfig#literia(List)}），无参数时不输出该段。
+   */
+  @Override
+  public StringBuffer getConfigDescription() {
+    StringBuffer d = new StringBuffer("sql:")//
+            .append(StringUtils.abbreviate(literiaVal(this.sqlTemplate), 64));
+    if (this.parameters != null && !this.parameters.isEmpty()) {
+      d.append(",params:").append(FunctionParamConfig.literia(this.parameters));
+    }
+    return d;
   }
 
   @TISExtension

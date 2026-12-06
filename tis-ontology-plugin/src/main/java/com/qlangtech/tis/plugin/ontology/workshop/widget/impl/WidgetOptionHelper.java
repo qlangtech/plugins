@@ -12,9 +12,11 @@ import com.qlangtech.tis.plugin.ds.DBIdentity;
 import com.qlangtech.tis.plugin.ontology.Ontology;
 import com.qlangtech.tis.plugin.ontology.OntologyAction;
 import com.qlangtech.tis.plugin.ontology.OntologyDomain;
+import com.qlangtech.tis.plugin.ontology.OntologyFunction;
 import com.qlangtech.tis.plugin.ontology.OntologyObjectType;
 import com.qlangtech.tis.plugin.ontology.OntologyProperty;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
+import com.qlangtech.tis.plugin.ontology.impl.function.DefaultOntologyFunction;
 import com.qlangtech.tis.plugin.ontology.workshop.WorkshopModule;
 import com.qlangtech.tis.plugin.ontology.workshop.enums.VariableType;
 import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopOverlay;
@@ -22,6 +24,7 @@ import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopPage;
 import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopSection;
 import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopVariable;
 import com.qlangtech.tis.plugin.ontology.workshop.model.definition.ObjectSetDefinitionConfig;
+import com.qlangtech.tis.plugin.ontology.workshop.model.definition.ObjectSetGroupByConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.model.definition.VariableDefinitionConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.model.variable.ObjectSetVariable;
 import com.qlangtech.tis.util.IPluginContext;
@@ -83,6 +86,11 @@ public class WidgetOptionHelper {
      * ——上下文缺失说明前端接线错了。但本方法服务于<b>渲染期</b>的选项求值：抛异常会让
      * <b>整张表单一打开就报错</b>，而缺一个下拉的候选只是降级。故一律返回 null/空列表，
      * 与 {@link #getObjectPropertyOptions(String, OntologyPluginMeta)} 的兜底口径一致。
+     *
+     * <h3>降级不等于吞异常</h3>
+     * 本类所有 catch 一律 <b>catch Exception（不吞 Error）且必须 {@code logger.warn} 带
+     * 完整异常栈</b>——渲染期降级是取舍，静默吞是 bug：排查「下拉为什么是空的」时
+     * 服务端日志必须能给出根因。
      */
     public static String getCurrentOntologyDomainId() {
         UploadPluginMeta pluginMeta = currentPluginMeta();
@@ -115,7 +123,9 @@ public class WidgetOptionHelper {
             }
             // validateNull=false：拿不到插件元数据时要降级为 null，不能在这里抛 NPE
             return UploadPluginMeta.createPluginMeta(pluginContext.getContext(), false);
-        } catch (Throwable t) {
+        } catch (Exception e) {
+            // 降级不吞痕迹：上下文解析失败在运行期通常意味着表单接线有 bug，必须留日志
+            logger.warn("resolve current plugin meta failed, degrade to null", e);
             return null;
         }
     }
@@ -128,13 +138,28 @@ public class WidgetOptionHelper {
      * 当前 Workshop Module 里的<b>全部</b>变量名（不按类型过滤）—— 供<b>变量配置表单自身</b>
      * 的下拉使用（如 {@code InterfaceInputRow.variableName} 那一列）。
      *
+     * <p>每个选项的 {@code help} 说明取该变量定义方式的 {@code getConfigDescription()}
+     * （如 {@code sql:select …,params::p←v1}），展示定义方式的关键配置摘要；为空（如
+     * {@code ExternalInputConfig}）时不下发 help。摘要的精简职责在生产侧（各子类自行截断），
+     * 见 {@code VariableDefinitionConfig#getConfigDescription()} 的契约说明，本处不做二次裁剪。
+     *
+     * <p>全量列表混着所有变量类型，故每个选项都带 {@code endType}（变量类型图标）——与
+     * {@link #getVariableOptions(Predicate, VariableType...)} 多类型入参时的标注口径一致。
+     *
      * <p>读上下文的两组键见 {@link #getCurrentOntologyDomainId()}。
      *
-     * @return IdentityName 列表，{@code identityValue()} 即变量名；无法解析上下文时为空列表
+     * @return OptionWithEndType 列表，label / value 均为变量名；无法解析上下文时为空列表
      */
-    public static List<IdentityName> getWorkshopVariableOptions() {
+    public static List<OptionWithEndType> getWorkshopVariableOptions() {
         return loadVariablesForVariableForm().stream()
-                .map(v -> IdentityName.create(v.getName()))
+                .map(v -> {
+                    VariableType varType = v.getVariableType();
+                    VariableDefinitionConfig defCfg = v.getDefinitionConfig();
+
+                    return new OptionWithEndType(v.getName(), v.getName(), varType.getEndType())
+                            .setDescription(defCfg == null ? null
+                                    : StringUtils.trimToNull(defCfg.getConfigDescription().toString()));
+                })
                 .collect(Collectors.toList());
     }
 
@@ -151,8 +176,9 @@ public class WidgetOptionHelper {
                 return Collections.emptyList();
             }
             return module.variables;
-        } catch (Throwable t) {
-            // 渲染期选项求值失败只降级为空候选，不阻断表单
+        } catch (Exception e) {
+            // 渲染期选项求值失败只降级为空候选，不阻断表单；但必须留日志，禁止静默吞
+            logger.warn("load workshop module variables failed, degrade to empty options", e);
             return Collections.emptyList();
         }
     }
@@ -187,7 +213,8 @@ public class WidgetOptionHelper {
                 options.add(new Option(label, page.id));
             }
             return options;
-        } catch (Throwable t) {
+        } catch (Exception e) {
+            logger.warn("load workshop pages failed, degrade to empty options", e);
             return Collections.emptyList();
         }
     }
@@ -251,13 +278,38 @@ public class WidgetOptionHelper {
     }
 
     /**
+     * 可作为<b>表格类 widget 数据源</b>的行集变量：「对象集合定义」+「对象集分组」两种。
+     * 后者的行集来自上游对象集的 GROUP BY 下推（{@code ObjectSetVariable} 的 group-by
+     * 分支），取数语义同为「明细查询」，故与前者同列。
+     *
+     * <p>⚠️ 与 {@link #getObjectSetSourceVariableOptions()} 的分工：那个是「可聚合下推的
+     * 源对象集」（图表 / 透视 / 直方图 / 甘特 / 过滤候选源等 11 处调用方），分组行集
+     * <b>不可再聚合</b>（{@code ObjectSetVariable#executeAggregation} 会拒绝），所以不放宽它
+     * —— 表格三处（ObjectTable / ObjectList / ObjectDropdown）换用本方法。
+     */
+    public static PluginExtraProps.FieldRefConfig getTableSourceVariableOptions() {
+        return getFieldRefConfig((var) -> var.getDefinitionConfig() instanceof ObjectSetDefinitionConfig
+                || var.getDefinitionConfig() instanceof ObjectSetGroupByConfig, VariableType.OBJECT_SET);
+    }
+
+    /**
      * 对象集合：ObjectTableWidget / ObjectListWidget 的 objectSetVar，ChartLayer.dataSourceVar
      */
     public static PluginExtraProps.FieldRefConfig getObjectSetVariableOptions() {
         return getFieldRefConfig(VariableType.OBJECT_SET);
     }
 
-    private static PluginExtraProps.FieldRefConfig getFieldRefConfig(final VariableType... types) {
+    /**
+     * 变量绑定字段的 {@link PluginExtraProps.FieldRefConfig} 通用入口：接受<b>任意类型组合</b>
+     * （如指标取值变量「字符串或数值」两档）—— 固定组合请优先用具名方法
+     * （{@link #getStringVariableOptions()} 等），本入口只给需要跨多类型的场景。
+     *
+     * <p>creator（「配置」hyperlink）与选项都惰性构建，descriptor 构造期零重逻辑，
+     * 详见 {@link #getFieldRefConfig(Predicate, VariableType...)}。
+     *
+     * @param types 接受的变量类型；传多个表示「任意其一」
+     */
+    public static PluginExtraProps.FieldRefConfig getFieldRefConfig(final VariableType... types) {
         return getFieldRefConfig((var) -> true, types);
     }
 
@@ -427,7 +479,8 @@ public class WidgetOptionHelper {
                 return null;
             }
             return WorkshopModule.load(domain, moduleName);
-        } catch (Throwable t) {
+        } catch (Exception e) {
+            logger.warn("load workshop module quietly failed, degrade to null", e);
             return null;
         }
     }
@@ -463,7 +516,56 @@ public class WidgetOptionHelper {
                 options.add(new Option(label, name));
             }
             return options;
-        } catch (Throwable t) {
+        } catch (Exception e) {
+            logger.warn("load ontology actions failed, degrade to empty options", e);
+            return Collections.emptyList();
+        }
+    }
+
+    /**
+     * 当前本体域中已定义的<b>全部 Function</b> —— 供 {@code FunctionConfig.functionId} 与
+     * {@code FunctionBackedRule.functionId} 的下拉使用。
+     *
+     * <p>与 valueType / sharedPropRef / objectType 三个现网 creator 同构
+     * （{@code FieldRefConfig.lazy + Ontology#createOntologyEntryCreator}）：creator 与选项均
+     * <b>惰性</b>构建——descriptor 构造期（单测直接 new、插件扫描期）零重逻辑，首次
+     * {@code getCreator()} / {@code getSelectOpts()}（表单元数据下发，运行期）才触发。
+     * creator 的「配置」hyperlink 跳到当前本体域的<b>新增 Function</b> 向导
+     * （hetero 指向 ontology，extraParam {@code ontology-type=Function, create=true}）。
+     *
+     * <p>creatorGetter 宽 catch 降级为 null（= 无 hyperlink）：{@code getPropertyTypes} 也会
+     * 求值 {@code getCreator()}（{@code PropertyType} 处理链），裸单测等缺上下文环境不能让
+     * 它抛异常阻断表单元数据下发。选项 supplier 同口径降级空列表，不抛异常。
+     */
+    public static PluginExtraProps.FieldRefConfig getOntologyFunctionOptions() {
+        return PluginExtraProps.FieldRefConfig.lazy(
+                () -> {
+                    try {
+                        return Ontology.createOntologyEntryCreator(Ontology.OntologyEnum.Function //
+                                , DefaultOntologyFunction.DefaultDesc.KEY_DISPLAY_NAME_FUNCTION);
+                    } catch (Exception e) {
+                        logger.warn("build ontology function entry creator failed, degrade to no creator", e);
+                        return null;
+                    }
+                },
+                WidgetOptionHelper::loadOntologyFunctionOptions);
+    }
+
+    private static List<IdentityName> loadOntologyFunctionOptions() {
+        String domain = getCurrentOntologyDomainId();
+        if (StringUtils.isEmpty(domain)) {
+            return Collections.emptyList();
+        }
+        try {
+            List<IdentityName> options = new ArrayList<>();
+            for (OntologyFunction function : Ontology.loadAllFunctions(domain)) {
+                String name = function.getName();
+                String label = StringUtils.isEmpty(function.getDisplayName()) ? name : function.getDisplayName();
+                options.add(new Option(label, name));
+            }
+            return options;
+        } catch (Exception e) {
+            logger.warn("load ontology functions failed, degrade to empty options", e);
             return Collections.emptyList();
         }
     }
@@ -500,6 +602,19 @@ public class WidgetOptionHelper {
             }
 
             VariableDefinitionConfig defConfig = variable.getDefinitionConfig();
+            if (defConfig instanceof ObjectSetGroupByConfig groupByCfg) {
+                // 分组行集变量：属性候选 = 合成 schema（分组列 + 各指标别名列，类型按聚合
+                // 语义推导）。取不到（上游不可解析等）时降级为空候选，不阻断表单渲染
+                try {
+                    return groupByCfg.getColsMeta().stream()
+                            .map((prop) -> new OptionWithEndType(prop.getName(), prop.getName()
+                                    , prop.parseOntologyType().getEndType()))
+                            .collect(Collectors.toList());
+                } catch (Exception e) {
+                    logger.warn("load group-by variable cols failed, degrade to empty options", e);
+                    return Collections.emptyList();
+                }
+            }
             if (!(defConfig instanceof ObjectSetDefinitionConfig objSetDef)) {
                 return Collections.emptyList();
             }
@@ -516,13 +631,14 @@ public class WidgetOptionHelper {
             return objType.getColOpts();
 
         } catch (Exception e) {
-            // 任何加载异常静默返回空列表（渲染期降级，不阻断表单）
+            // 加载异常降级为空列表（渲染期降级，不阻断表单），但必须留日志，禁止静默吞
             //
             // 口径与 getObjectPropertyMetas 现在一致：后者对「取不到 schema」的变量
             // （ExternalInput / FunctionConfig）同样降级为空候选，只对「不是对象集合变量」
             // 这种真正的配置错误抛。于是同一个 descriptor 里 titleProperty 与 cardFields
             // 不会再一个静默为空、一个直接 500。区别只在因果粒度：这里是宽 catch
-            // （连磁盘加载失败也吞），那里只兜 getColsMeta 抛出的 schema 缺失。
+            // （连磁盘加载失败也降级），那里只兜 getColsMeta 抛出的 schema 缺失。
+            logger.warn("load object type properties failed, degrade to empty options", e);
             return Collections.emptyList();
         }
     }

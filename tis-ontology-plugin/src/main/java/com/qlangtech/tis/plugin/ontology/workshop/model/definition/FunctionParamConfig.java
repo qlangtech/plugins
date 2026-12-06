@@ -7,7 +7,11 @@ import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
 
+import org.apache.commons.lang3.StringUtils;
+
 import java.io.Serializable;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * 参数配置
@@ -31,6 +35,24 @@ public class FunctionParamConfig implements Describable<FunctionParamConfig>, Se
 
   @FormField(ordinal = 1, type = FormFieldType.INPUTTEXT, validate = {Validator.require})
   public String variableId;
+
+  /**
+   * 参数绑定列表 → 精简单行摘要：每行折叠为 {@code :参数名←源变量}，行间逗号分隔；
+   * {@code null} / 空列表返回空串。方向与 {@code PropertyMappingConfig} 的
+   * 「目标字段 ← 取值来源」一致：占位符（形参）是目标，源变量是取值来源。
+   *
+   * <p>{@link SQLQueryConfig#getConfigDescription()}（parameters 段）与静态助手放元素类、
+   * 展开逻辑不落在宿主的惯例同源。
+   */
+  public static String literia(List<FunctionParamConfig> params) {
+    if (params == null || params.isEmpty()) {
+      return StringUtils.EMPTY;
+    }
+    return params.stream()
+            .filter(p -> p != null && StringUtils.isNotEmpty(p.parameter))
+            .map(p -> ":" + p.parameter + "←" + StringUtils.trimToEmpty(p.variableId))
+            .collect(Collectors.joining(","));
+  }
 
   @TISExtension
   public static class DefaultDescriptor extends Descriptor<FunctionParamConfig> {

@@ -41,7 +41,9 @@ import java.util.Map;
  * <b>类本身</b>只需两步：新增子类、其 {@code DefaultDescriptor}；再有 {@code .json} 资源
  * 也仅是当子类里有 {@code @FormField} 时才需要——json 是给字段写 label/help 的，
  * 零字段的子类无处可写，参见 {@link ExternalInputConfig}。
- * 漏改这三者会导致编译失败（{@link #isBackendComputed()} 是抽象方法），而不是运行时才暴露。
+ * 漏改这几者会导致编译失败（{@link #isBackendComputed()} 与 {@link #getConfigDescription()}
+ * 均为必须实现的抽象方法——后者为变量下拉的选项说明提供一行精简摘要，见 {@link #literiaVal(String)}），
+ * 而不是运行时才暴露。
  *
  * <p><b>但整体改动面不止于此</b>，还有两处不在此文件的登记动作，且都<b>没有</b>编译期保护：
  * <ol>
@@ -97,222 +99,251 @@ import java.util.Map;
  */
 public abstract class VariableDefinitionConfig implements Describable<VariableDefinitionConfig> {
 
-  /**
-   * 变量类型 → 可产出的定义方式 descriptor 类。
-   *
-   * <p>值的类型是 {@code Class<? extends BasicDescriptor>} 而非 {@code Class<BasicDescriptor>}：
-   * 泛型不变，{@code StaticConfig.DefaultDescriptor.class} 是
-   * {@code Class<StaticConfig.DefaultDescriptor>}，塞不进 {@code List<Class<BasicDescriptor>>}。
-   *
-   * <p>用静态块而非 {@code Map.of(...)} 构造：{@code Map.of} 只有到 10 对 key-value 的
-   * overload，而 {@link VariableType} 有 12 个常量。
-   *
-   * @see #supports(VariableType, Descriptor)
-   * @see #filter(VariableType, List)
-   */
-  public static final Map<VariableType, List<Class<? extends BasicDescriptor>>> TYPE_DEFINITIONS;
+    /**
+     * 变量类型 → 可产出的定义方式 descriptor 类。
+     *
+     * <p>值的类型是 {@code Class<? extends BasicDescriptor>} 而非 {@code Class<BasicDescriptor>}：
+     * 泛型不变，{@code StaticConfig.DefaultDescriptor.class} 是
+     * {@code Class<StaticConfig.DefaultDescriptor>}，塞不进 {@code List<Class<BasicDescriptor>>}。
+     *
+     * <p>用静态块而非 {@code Map.of(...)} 构造：{@code Map.of} 只有到 10 对 key-value 的
+     * overload，而 {@link VariableType} 有 12 个常量。
+     *
+     * @see #supports(VariableType, Descriptor)
+     * @see #filter(VariableType, List)
+     */
+    public static final Map<VariableType, List<Class<? extends BasicDescriptor>>> TYPE_DEFINITIONS;
 
-  static {
-    Map<VariableType, List<Class<? extends BasicDescriptor>>> defs = Maps.newHashMap();
+    static {
+        Map<VariableType, List<Class<? extends BasicDescriptor>>> defs = Maps.newHashMap();
 
-    defs.put(VariableType.STRING, List.of(//
-      StaticConfig.DefaultDescriptor.class //
-      , ObjectPropertyConfig.DefaultDescriptor.class //
-      , SQLQueryConfig.DefaultDescriptor.class //
-      , VariableTransformationConfig.DefaultDescriptor.class //
-      , FunctionConfig.DefaultDescriptor.class));
+        defs.put(VariableType.STRING, List.of(//
+                StaticConfig.DefaultDescriptor.class //
+                , ObjectPropertyConfig.DefaultDescriptor.class //
+                , SQLQueryConfig.DefaultDescriptor.class //
+                , VariableTransformationConfig.DefaultDescriptor.class //
+                , FunctionConfig.DefaultDescriptor.class));
 
-    defs.put(VariableType.BOOLEAN, List.of(//
-      StaticConfig.DefaultDescriptor.class //
-      , ObjectPropertyConfig.DefaultDescriptor.class //
-      , FunctionConfig.DefaultDescriptor.class));
+        defs.put(VariableType.BOOLEAN, List.of(//
+                StaticConfig.DefaultDescriptor.class //
+                , ObjectPropertyConfig.DefaultDescriptor.class //
+                , FunctionConfig.DefaultDescriptor.class));
 
-    defs.put(VariableType.DATE, List.of(//
-      StaticConfig.DefaultDescriptor.class //
-      , ObjectPropertyConfig.DefaultDescriptor.class //
-      , SQLQueryConfig.DefaultDescriptor.class //
-      , FunctionConfig.DefaultDescriptor.class));
+        defs.put(VariableType.DATE, List.of(//
+                StaticConfig.DefaultDescriptor.class //
+                , ObjectPropertyConfig.DefaultDescriptor.class //
+                , SQLQueryConfig.DefaultDescriptor.class //
+                , FunctionConfig.DefaultDescriptor.class));
 
-    defs.put(VariableType.TIMESTAMP, List.of(//
-      StaticConfig.DefaultDescriptor.class //
-      , ObjectPropertyConfig.DefaultDescriptor.class //
-      , SQLQueryConfig.DefaultDescriptor.class //
-      , FunctionConfig.DefaultDescriptor.class));
+        defs.put(VariableType.TIMESTAMP, List.of(//
+                StaticConfig.DefaultDescriptor.class //
+                , ObjectPropertyConfig.DefaultDescriptor.class //
+                , SQLQueryConfig.DefaultDescriptor.class //
+                , FunctionConfig.DefaultDescriptor.class));
 
-    defs.put(VariableType.NUMERIC, List.of(//
-      StaticConfig.DefaultDescriptor.class //
-      , ObjectPropertyConfig.DefaultDescriptor.class //
-      // 集合聚合唯一存活的类型：count/sum/average 只产出数值
-      , ObjectSetAggregationConfig.DefaultDescriptor.class //
-      , SQLQueryConfig.DefaultDescriptor.class //
-      , FunctionConfig.DefaultDescriptor.class));
+        defs.put(VariableType.NUMERIC, List.of(//
+                StaticConfig.DefaultDescriptor.class //
+                , ObjectPropertyConfig.DefaultDescriptor.class //
+                // 集合聚合唯一存活的类型：count/sum/average 只产出数值
+                , ObjectSetAggregationConfig.DefaultDescriptor.class //
+                , SQLQueryConfig.DefaultDescriptor.class //
+                , FunctionConfig.DefaultDescriptor.class));
 
-    defs.put(VariableType.GEOPOINT, List.of(//
-      // 官方：GeoPoint only "Initialized from an object property"
-      ObjectPropertyConfig.DefaultDescriptor.class));
+        defs.put(VariableType.GEOPOINT, List.of(//
+                // 官方：GeoPoint only "Initialized from an object property"
+                ObjectPropertyConfig.DefaultDescriptor.class));
 
-    defs.put(VariableType.GEOSHAPE, List.of(//
-      ObjectPropertyConfig.DefaultDescriptor.class //
-      , FunctionConfig.DefaultDescriptor.class));
+        defs.put(VariableType.GEOSHAPE, List.of(//
+                ObjectPropertyConfig.DefaultDescriptor.class //
+                , FunctionConfig.DefaultDescriptor.class));
 
-    defs.put(VariableType.ARRAY, List.of(//
-      StaticConfig.DefaultDescriptor.class //
-      , VariableTransformationConfig.DefaultDescriptor.class //
-      , FunctionConfig.DefaultDescriptor.class));
+        defs.put(VariableType.ARRAY, List.of(//
+                StaticConfig.DefaultDescriptor.class //
+                , VariableTransformationConfig.DefaultDescriptor.class //
+                , FunctionConfig.DefaultDescriptor.class));
 
-    defs.put(VariableType.STRUCT, List.of(//
-      StaticConfig.DefaultDescriptor.class //
-      , FunctionConfig.DefaultDescriptor.class));
+        defs.put(VariableType.STRUCT, List.of(//
+                StaticConfig.DefaultDescriptor.class //
+                , FunctionConfig.DefaultDescriptor.class));
 
-    defs.put(VariableType.OBJECT_SET, List.of(//
-      // 官方明说 object set 不能由 SQL query 产出
-      ObjectSetDefinitionConfig.DefaultDescriptor.class //
-      , FunctionConfig.DefaultDescriptor.class //
-      // 外部写入：对象表格行点击等交互写进来的「选中对象」载体（值不在构建期计算）
-      , ExternalInputConfig.DefaultDescriptor.class));
+        defs.put(VariableType.OBJECT_SET, List.of(//
+                // 官方明说 object set 不能由 SQL query 产出
+                ObjectSetDefinitionConfig.DefaultDescriptor.class //
+                , FunctionConfig.DefaultDescriptor.class //
+                // 外部写入：对象表格行点击等交互写进来的「选中对象」载体（值不在构建期计算）
+                , ExternalInputConfig.DefaultDescriptor.class //
+                // 对象集分组：上游对象集 GROUP BY 单列 + 多指标（别名化）→ 行集，供表格类 widget 展示
+                , ObjectSetGroupByConfig.DefaultDescriptor.class));
 
-    defs.put(VariableType.OBJECT_SET_FILTER, List.of(//
-      // 值的唯一现实来源：图表刷选 / 过滤组件的运行时写入（见 ExternalInputConfig）
-      ExternalInputConfig.DefaultDescriptor.class //
-      , StaticConfig.DefaultDescriptor.class //
-      , VariableTransformationConfig.DefaultDescriptor.class));
+        defs.put(VariableType.OBJECT_SET_FILTER, List.of(//
+                // 值的唯一现实来源：图表刷选 / 过滤组件的运行时写入（见 ExternalInputConfig）
+                ExternalInputConfig.DefaultDescriptor.class //
+                , StaticConfig.DefaultDescriptor.class //
+                , VariableTransformationConfig.DefaultDescriptor.class));
 
-    defs.put(VariableType.TIME_SERIES_SET, List.of(//
-      // 「单个对象的时间序列属性」，即对象属性
-      ObjectPropertyConfig.DefaultDescriptor.class));
+        defs.put(VariableType.TIME_SERIES_SET, List.of(//
+                // 「单个对象的时间序列属性」，即对象属性
+                ObjectPropertyConfig.DefaultDescriptor.class));
 
-    TYPE_DEFINITIONS = Collections.unmodifiableMap(defs);
-  }
-
-  /**
-   * 取某变量类型可用的全部定义方式 descriptor 类。
-   *
-   * @param type 变量类型；为 {@code null} 时返回空列表（调用方应改用
-   *             {@link #supports(VariableType, Descriptor)}，它会放行）
-   */
-  public static List<Class<? extends BasicDescriptor>> definitionsOf(VariableType type) {
-    if (type == null) {
-      return Collections.emptyList();
+        TYPE_DEFINITIONS = Collections.unmodifiableMap(defs);
     }
-    return TYPE_DEFINITIONS.getOrDefault(type, Collections.emptyList());
-  }
 
-  /**
-   * 判断某定义方式能否产出指定的变量类型。
-   *
-   * <p>用 {@link Class#isInstance(Object)} 而非泛型比较，是为了让调用方（
-   * {@code WorkshopVariable} 的落盘校验）不必把
-   * {@code Descriptor#getClass()} 强转成 {@code Class<? extends BasicDescriptor>}。
-   *
-   * @param type 变量类型。<b>{@code null} 一律放行</b>——无表单上下文时不能把候选清空，
-   *             否则会出现「选了类型却没得选」的死角（参见 {@code MetadataOfValueType}
-   *             中那句警告，以及 {@code ConstraintsOfValueType.getMetaStepQuietly()} 的
-   *             空上下文 fallback）
-   * @param defDesc 定义方式的 descriptor 实例；为 {@code null} 时返回 {@code false}
-   */
-  public static boolean supports(VariableType type, Descriptor<? extends VariableDefinitionConfig> defDesc) {
-    if (type == null) {
-      return true;
+    /**
+     * 取某变量类型可用的全部定义方式 descriptor 类。
+     *
+     * @param type 变量类型；为 {@code null} 时返回空列表（调用方应改用
+     *             {@link #supports(VariableType, Descriptor)}，它会放行）
+     */
+    public static List<Class<? extends BasicDescriptor>> definitionsOf(VariableType type) {
+        if (type == null) {
+            return Collections.emptyList();
+        }
+        return TYPE_DEFINITIONS.getOrDefault(type, Collections.emptyList());
     }
-    if (defDesc == null) {
-      return false;
-    }
-    for (Class<? extends BasicDescriptor> supported : definitionsOf(type)) {
-      if (supported.isInstance(defDesc)) {
-        return true;
-      }
-    }
-    return false;
-  }
 
-  /**
-   * 按变量类型过滤候选定义方式，供表单侧 {@code subDescEnumFilter} 钩子直接调用。
-   *
-   * <p>钩子接线见 {@code WorkshopVariable.BasicDescriptor} 的构造器 —— 每个变量类型子类把
-   * 自己的 {@link VariableType} 常量烙进 {@code definitionConfig} 字段的
-   * {@code subDescEnumFilter}；作用点是 {@code PropertyType.applicableDescriptors(boolean)}
-   * （在表单元数据构建期对本字段的全部候选 impl 应用一段 Groovy 函数）。
-   *
-   * <p>注意 Groovy 脚本那一侧请走 {@link #applicableDefinitions(VariableType, List)}：
-   * 框架下发的是 {@code List<? extends Descriptor>}，本方法的 {@code D} 型参收不了。
-   *
-   * @param type       当前已选的变量类型；<b>{@code null} 时原样返回全部候选</b>，
-   *                   与 {@link #supports(VariableType, Descriptor)} 的放行口径一致
-   * @param candidates 全部候选 descriptor
-   * @return 过滤后的候选；{@code type} 为 {@code null} 时即 {@code candidates} 本身
-   */
-  public static <D extends BasicDescriptor> List<D> filter(VariableType type, List<D> candidates) {
-    if (type == null || candidates == null) {
-      return candidates;
-    }
-    List<Class<? extends BasicDescriptor>> supported = definitionsOf(type);
-    List<D> filtered = new ArrayList<>(candidates.size());
-    for (D candidate : candidates) {
-      if (supported.contains(candidate.getClass())) {
-        filtered.add(candidate);
-      }
-    }
-    return filtered;
-  }
+    /**
+     * 一行精简摘要：描述本定义方式的关键配置（如 {@code sql:select …,params::p←v1}），
+     * 供变量下拉的选项 help 说明使用（唯一消费方
+     * {@code WidgetOptionHelper#getWorkshopVariableOptions}）。
+     *
+     * <p>契约：各段 {@code 键:值} 形态、{@code ,} 分隔；可空字段取值一律过
+     * {@link #literiaVal(String)}——实例是从 XML 反序列化的（XStream 不走字段初值、
+     * 不走构造器），任何 {@code @FormField} 字段都可能为 {@code null}，直接
+     * {@code append} 会渲染出 {@code "null"} 字样；超长值（SQL 模板、静态 JSON 等）
+     * 由各子类自行 {@code StringUtils.abbreviate} 截断——说明出现在 select 选项的
+     * 辅助文案里，必须保持一行内可读。零字段子类（如 {@link ExternalInputConfig}）
+     * 返回空 buffer，渲染侧据此不下发 help 键。
+     */
+    public abstract StringBuffer getConfigDescription();
 
-  /**
-   * 按变量类型过滤候选定义方式，供<strong>变量类型子类</strong>注入的
-   * {@code subDescEnumFilter} Groovy 脚本调用。
-   *
-   * <p>与 {@link #filter(VariableType, List)} 的<em>语义完全相同</em>，差别只在签名：
-   * {@code filter} 的元素类型是 {@code D extends BasicDescriptor}，而 Groovy 脚本从框架拿到的
-   * 是 {@code List<? extends Descriptor>}（{@code Descriptor} 上并无 {@code BasicDescriptor}
-   * 约束），且 {@code filter} 的返回类型要保住元素的静态类型。
-   * 两者<strong>不能</strong>写成同名重载 —— 擦除后都是 {@code (VariableType, List)}，会冲突。
-   *
-   * <p>接线方是 {@code WorkshopVariable.BasicDescriptor} 的构造器：每个变量类型子类把自己的
-   * {@link VariableType} 常量烙进脚本，于是「类型 → 可用定义方式」的收敛从
-   * <strong>跨步骤的运行时上下文</strong>变成<strong>单类内的静态事实</strong>。
-   *
-   * @param type       子类代表的变量类型；为 {@code null} 时原样返回全部候选
-   * @param candidates 本字段的全部候选 descriptor（由框架下发）
-   * @see #supports(VariableType, Descriptor)
-   */
-  public static List<? extends Descriptor> applicableDefinitions(
-          VariableType type, List<? extends Descriptor> candidates) {
-    if (type == null || candidates == null) {
-      return candidates;
+    /**
+     * 判断某定义方式能否产出指定的变量类型。
+     *
+     * <p>用 {@link Class#isInstance(Object)} 而非泛型比较，是为了让调用方（
+     * {@code WorkshopVariable} 的落盘校验）不必把
+     * {@code Descriptor#getClass()} 强转成 {@code Class<? extends BasicDescriptor>}。
+     *
+     * @param type    变量类型。<b>{@code null} 一律放行</b>——无表单上下文时不能把候选清空，
+     *                否则会出现「选了类型却没得选」的死角（参见 {@code MetadataOfValueType}
+     *                中那句警告，以及 {@code ConstraintsOfValueType.getMetaStepQuietly()} 的
+     *                空上下文 fallback）
+     * @param defDesc 定义方式的 descriptor 实例；为 {@code null} 时返回 {@code false}
+     */
+    public static boolean supports(VariableType type, Descriptor<? extends VariableDefinitionConfig> defDesc) {
+        if (type == null) {
+            return true;
+        }
+        if (defDesc == null) {
+            return false;
+        }
+        for (Class<? extends BasicDescriptor> supported : definitionsOf(type)) {
+            if (supported.isInstance(defDesc)) {
+                return true;
+            }
+        }
+        return false;
     }
-    List<Class<? extends BasicDescriptor>> supported = definitionsOf(type);
-    List<Descriptor> filtered = new ArrayList<>(candidates.size());
-    for (Descriptor candidate : candidates) {
-      if (supported.contains(candidate.getClass())) {
-        filtered.add(candidate);
-      }
+
+    /**
+     * 按变量类型过滤候选定义方式，供表单侧 {@code subDescEnumFilter} 钩子直接调用。
+     *
+     * <p>钩子接线见 {@code WorkshopVariable.BasicDescriptor} 的构造器 —— 每个变量类型子类把
+     * 自己的 {@link VariableType} 常量烙进 {@code definitionConfig} 字段的
+     * {@code subDescEnumFilter}；作用点是 {@code PropertyType.applicableDescriptors(boolean)}
+     * （在表单元数据构建期对本字段的全部候选 impl 应用一段 Groovy 函数）。
+     *
+     * <p>注意 Groovy 脚本那一侧请走 {@link #applicableDefinitions(VariableType, List)}：
+     * 框架下发的是 {@code List<? extends Descriptor>}，本方法的 {@code D} 型参收不了。
+     *
+     * @param type       当前已选的变量类型；<b>{@code null} 时原样返回全部候选</b>，
+     *                   与 {@link #supports(VariableType, Descriptor)} 的放行口径一致
+     * @param candidates 全部候选 descriptor
+     * @return 过滤后的候选；{@code type} 为 {@code null} 时即 {@code candidates} 本身
+     */
+    public static <D extends BasicDescriptor> List<D> filter(VariableType type, List<D> candidates) {
+        if (type == null || candidates == null) {
+            return candidates;
+        }
+        List<Class<? extends BasicDescriptor>> supported = definitionsOf(type);
+        List<D> filtered = new ArrayList<>(candidates.size());
+        for (D candidate : candidates) {
+            if (supported.contains(candidate.getClass())) {
+                filtered.add(candidate);
+            }
+        }
+        return filtered;
     }
-    return filtered;
-  }
 
-  /**
-   * 该定义方式的值是否必须由后端计算。
-   *
-   * <p>前后端分工（设计文档 03-variable-system.md）：
-   * <ul>
-   *   <li><b>后端计算</b>（返回 {@code true}）：function / object-set-aggregation / sql-query。
-   *       理由：SQL 与函数执行需要安全隔离（避免注入），大规模聚合在后端做可减轻前端内存压力。</li>
-   *   <li><b>前端计算</b>（返回 {@code false}）：static / object-property /
-   *       object-set-definition / variable-transformation。理由：交互类变量实时计算，
-   *       减少网络往返。</li>
-   * </ul>
-   *
-   * @return {@code true} 表示值由后端计算服务产出，前端应委托后端；{@code false} 表示可前端计算
-   */
-  public abstract boolean isBackendComputed();
+    /**
+     * 按变量类型过滤候选定义方式，供<strong>变量类型子类</strong>注入的
+     * {@code subDescEnumFilter} Groovy 脚本调用。
+     *
+     * <p>与 {@link #filter(VariableType, List)} 的<em>语义完全相同</em>，差别只在签名：
+     * {@code filter} 的元素类型是 {@code D extends BasicDescriptor}，而 Groovy 脚本从框架拿到的
+     * 是 {@code List<? extends Descriptor>}（{@code Descriptor} 上并无 {@code BasicDescriptor}
+     * 约束），且 {@code filter} 的返回类型要保住元素的静态类型。
+     * 两者<strong>不能</strong>写成同名重载 —— 擦除后都是 {@code (VariableType, List)}，会冲突。
+     *
+     * <p>接线方是 {@code WorkshopVariable.BasicDescriptor} 的构造器：每个变量类型子类把自己的
+     * {@link VariableType} 常量烙进脚本，于是「类型 → 可用定义方式」的收敛从
+     * <strong>跨步骤的运行时上下文</strong>变成<strong>单类内的静态事实</strong>。
+     *
+     * @param type       子类代表的变量类型；为 {@code null} 时原样返回全部候选
+     * @param candidates 本字段的全部候选 descriptor（由框架下发）
+     * @see #supports(VariableType, Descriptor)
+     */
+    public static List<? extends Descriptor> applicableDefinitions(
+            VariableType type, List<? extends Descriptor> candidates) {
+        if (type == null || candidates == null) {
+            return candidates;
+        }
+        List<Class<? extends BasicDescriptor>> supported = definitionsOf(type);
+        List<Descriptor> filtered = new ArrayList<>(candidates.size());
+        for (Descriptor candidate : candidates) {
+            if (supported.contains(candidate.getClass())) {
+                filtered.add(candidate);
+            }
+        }
+        return filtered;
+    }
 
-  /**
-   * 定义方式的 descriptor 基类。
-   *
-   * <p>可见性为 {@code public}（原为 {@code protected}）：{@link #TYPE_DEFINITIONS} 的
-   * 值类型 {@code Class<? extends BasicDescriptor>} 需要被 {@code ...workshop.model} 包下的
-   * {@code WorkshopVariable} 与表单侧的 Groovy 过滤脚本引用，protected 跨包不可见。
-   * 形态对齐 TIS 中同类先例 {@code ValueConstraint.BaseDesc}（同样是 public static abstract）。
-   */
-  public abstract static class BasicDescriptor extends Descriptor<VariableDefinitionConfig> {
-    // 公共描述符逻辑
-  }
+    /**
+     * 配置摘要单值兜底：{@code null} / 空白折叠为空串，避免下拉说明里渲染出 {@code "null"} 字样。
+     *
+     * <p>实例是从 XML 反序列化的（XStream 不走字段初值、不走构造器），任何 {@code @FormField}
+     * 字段都可能为 {@code null}，各子类 {@code getConfigDescription()} 取值一律过本方法。
+     * 超长值（SQL 模板、静态 JSON 等）由各子类自行 {@code StringUtils.abbreviate} 截断——
+     * 摘要出现在 select 选项的辅助说明里，必须保持一行内可读。
+     */
+    protected static String literiaVal(String val) {
+        return org.apache.commons.lang3.StringUtils.trimToEmpty(val);
+    }
+
+    /**
+     * 该定义方式的值是否必须由后端计算。
+     *
+     * <p>前后端分工（设计文档 03-variable-system.md）：
+     * <ul>
+     *   <li><b>后端计算</b>（返回 {@code true}）：function / object-set-aggregation / sql-query。
+     *       理由：SQL 与函数执行需要安全隔离（避免注入），大规模聚合在后端做可减轻前端内存压力。</li>
+     *   <li><b>前端计算</b>（返回 {@code false}）：static / object-property /
+     *       object-set-definition / variable-transformation。理由：交互类变量实时计算，
+     *       减少网络往返。</li>
+     * </ul>
+     *
+     * @return {@code true} 表示值由后端计算服务产出，前端应委托后端；{@code false} 表示可前端计算
+     */
+    public abstract boolean isBackendComputed();
+
+    /**
+     * 定义方式的 descriptor 基类。
+     *
+     * <p>可见性为 {@code public}（原为 {@code protected}）：{@link #TYPE_DEFINITIONS} 的
+     * 值类型 {@code Class<? extends BasicDescriptor>} 需要被 {@code ...workshop.model} 包下的
+     * {@code WorkshopVariable} 与表单侧的 Groovy 过滤脚本引用，protected 跨包不可见。
+     * 形态对齐 TIS 中同类先例 {@code ValueConstraint.BaseDesc}（同样是 public static abstract）。
+     */
+    public abstract static class BasicDescriptor extends Descriptor<VariableDefinitionConfig> {
+        // 公共描述符逻辑
+    }
 }

@@ -1,4 +1,4 @@
-package com.qlangtech.tis.plugin.ontology.workshop.model;
+package com.qlangtech.tis.plugin.ontology.workshop.widget.impl.metric;
 
 import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.Describable;
@@ -23,9 +23,16 @@ import java.util.List;
  *
  * <h3>为什么 {@code name} 必须是 identity</h3>
  * identity 值会作为子表单行的主键被下发（{@code DescriptorsJSON} 的 {@code pkField}）、
- * 并在落盘/回填时用于定位行。不能拿 {@code operand} 顶替：
+ * 并在落盘/回填时用于定位行。不能拿比较值顶替：
  * {@code Validator.identity} 的字符集是 {@code [A-Z\d a-z_\-]+}，
  * {@code "<= 0"} 这样的比较值含空格与比较符，会被直接拒掉。
+ *
+ * <h3>比较符为什么是多态 Describable</h3>
+ * 比较符与比较参数（操作数 / 区间上下界）强相关：单值比较带 {@code operand}、
+ * 区间比较带 {@code lowerBound} / {@code upperBound}、IS_NULL / IS_NOT_NULL 无操作数。
+ * 参数随 {@link AbstractComparator} 实现走，规则行上不再有平铺的参数字段，
+ * 也就不存在「选了 IS_NULL 却还填着 operand」的矛盾态。
+ * 字符串比较符仅在 {@link AbstractMetricValueType} 字符串档下有意义。
  *
  * <h3>颜色为什么是 {@link InputColor}</h3>
  * 文本色 / 背景色 / 趋势线色各是一个自由的十六进制色值，三个都<b>可以为空</b> ——
@@ -52,32 +59,12 @@ public class ConditionalFormatRule implements Describable<ConditionalFormatRule>
     @FormField(ordinal = 1, type = FormFieldType.ENUM)
     public MatchMode matchMode = MatchMode.STANDARD;
 
-    @FormField(ordinal = 2, type = FormFieldType.ENUM)
-    public Comparator comparator = Comparator.LESS_THAN_OR_EQUALS;
+    @FormField(ordinal = 2, validate = {Validator.require})
+    public AbstractComparator comparator = new LessThanOrEqualsComparator();
 
-    /**
-     * 单值比较的操作数（数字或字符串）。
-     * <p>
-     * 刻意存成 String 而不是 Double：同一个字段要同时承载数值与字符串比较，
-     * 而字符串指标（如「当前模式：实盘」）也要能配规则。类型转换在前端求值时按
-     * {@link MetricConfig.ValueType} 决定。
-     */
-    @FormField(ordinal = 3, type = FormFieldType.INPUTTEXT)
-    public String operand;
-
-    /**
-     * 区间下界，仅 {@link Comparator#BETWEEN} / {@link Comparator#NOT_BETWEEN} 使用。
-     * 空串或 {@code any} 表示无下界。
-     */
-    @FormField(ordinal = 4, type = FormFieldType.INPUTTEXT)
-    public String lowerBound;
-
-    /**
-     * 区间上界，仅 {@link Comparator#BETWEEN} / {@link Comparator#NOT_BETWEEN} 使用。
-     * 空串或 {@code any} 表示无上界（即 Palantir 的「between 1,000 and any」）。
-     */
-    @FormField(ordinal = 5, type = FormFieldType.INPUTTEXT)
-    public String upperBound;
+    // ordinal 3 / 4 / 5 留空：原 operand / lowerBound / upperBound 已下沉到 comparator 多态实现
+    // （AbstractSingleOperandComparator.operand / AbstractRangeComparator.lowerBound + upperBound）。
+    // 按 WorkshopWidget 既有约定，删字段后序位留空、不重排。
 
     /** 文本颜色；留空 = 不改变 */
     @FormField(ordinal = 6, type = FormFieldType.Color)
@@ -116,6 +103,14 @@ public class ConditionalFormatRule implements Describable<ConditionalFormatRule>
         return this.name;
     }
 
+    private Object readResolve() {
+        // XStream 反序列化不跑构造器 / 字段初值，null 防御兜成默认实现（口径同 MetricConfig.readResolve）
+        if (this.comparator == null) {
+            this.comparator = new LessThanOrEqualsComparator();
+        }
+        return this;
+    }
+
     /**
      * 匹配方式。
      * <p>
@@ -131,40 +126,6 @@ public class ConditionalFormatRule implements Describable<ConditionalFormatRule>
         private final String comment;
 
         MatchMode(String comment) {
-            this.comment = comment;
-        }
-
-        @Override
-        public String shortComment() {
-            return this.comment;
-        }
-    }
-
-    /**
-     * 比较符。
-     * <p>
-     * 数值比较符按数值大小理解；字符串比较符仅在 {@link MetricConfig.ValueType#STRING} 下有意义。
-     * {@code IS_NULL} / {@code IS_NOT_NULL} 不使用操作数。
-     */
-    public enum Comparator implements DescriptorUseableShortComment {
-        EQUALS("等于"),
-        NOT_EQUALS("不等于"),
-        LESS_THAN("小于"),
-        LESS_THAN_OR_EQUALS("小于等于"),
-        GREATER_THAN("大于"),
-        GREATER_THAN_OR_EQUALS("大于等于"),
-        BETWEEN("介于区间"),
-        NOT_BETWEEN("不介于区间"),
-        CONTAINS("包含"),
-        NOT_CONTAINS("不包含"),
-        STARTS_WITH("开头是"),
-        ENDS_WITH("结尾是"),
-        IS_NULL("为空"),
-        IS_NOT_NULL("不为空");
-
-        private final String comment;
-
-        Comparator(String comment) {
             this.comment = comment;
         }
 
@@ -194,11 +155,14 @@ public class ConditionalFormatRule implements Describable<ConditionalFormatRule>
 
         @Override
         public List<ColConfig> colsConfig() {
+            // comparator 已多态化（嵌套 Describable），type-13 表格 cellText 对嵌套字段取不到值，
+            // 渲染恒为空串（口径同 MetricConfig.DefaultDescriptor 的 valueType 注释）；
+            // 比较类型摘要在编辑面板里看。
             // width 是百分比（见前端 MultiChildViewDescriptor.colWidth），三列合计 100
             return Lists.newArrayList(
-                    new ColConfig("name", 30).setClickable(),
-                    new ColConfig("comparator", 40),
-                    new ColConfig("operand", 30));
+                    new ColConfig("name", 40).setClickable(),
+                    new ColConfig("matchMode", 30),
+                    new ColConfig("order", 30));
         }
 
         @Override

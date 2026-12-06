@@ -1,4 +1,4 @@
-package com.qlangtech.tis.plugin.ontology.workshop.model;
+package com.qlangtech.tis.plugin.ontology.workshop.widget.impl.metric;
 
 import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtension;

@@ -1,4 +1,4 @@
-package com.qlangtech.tis.plugin.ontology.workshop.model;
+package com.qlangtech.tis.plugin.ontology.workshop.widget.impl.metric;
 
 import com.alibaba.fastjson.JSONObject;
 import com.qlangtech.tis.extension.Descriptor;
@@ -30,7 +30,7 @@ import java.util.stream.Collectors;
  */
 public class TestTimeSeriesVisualizationSplit {
 
-    private static final String PKG = "com.qlangtech.tis.plugin.ontology.workshop.model";
+    private static final String PKG = "com.qlangtech.tis.plugin.ontology.workshop.widget.impl.metric";
 
     private static final Comparator<Class<?>> BY_CLASS_NAME =
             Comparator.comparing((Class<?> c) -> c.getName());

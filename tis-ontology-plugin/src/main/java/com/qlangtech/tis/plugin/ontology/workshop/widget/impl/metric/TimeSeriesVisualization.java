@@ -1,10 +1,11 @@
-package com.qlangtech.tis.plugin.ontology.workshop.model;
+package com.qlangtech.tis.plugin.ontology.workshop.widget.impl.metric;
 
 import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.ontology.workshop.model.TimeRangeConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.WidgetOptionHelper;
 
 /**

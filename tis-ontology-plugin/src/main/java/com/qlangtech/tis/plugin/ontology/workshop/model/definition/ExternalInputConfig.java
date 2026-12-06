@@ -56,6 +56,15 @@ public class ExternalInputConfig extends VariableDefinitionConfig {
     return false;
   }
 
+  /**
+   * 本配置零字段（值由运行时外部写入，见类注释），说明恒为空——
+   * 渲染侧据此不下发 help 键，下拉里该变量就没有说明文案。
+   */
+  @Override
+  public StringBuffer getConfigDescription() {
+    return new StringBuffer();
+  }
+
   @TISExtension
   public static class DefaultDescriptor extends BasicDescriptor implements DescriptorUseableShortComment {
     @Override

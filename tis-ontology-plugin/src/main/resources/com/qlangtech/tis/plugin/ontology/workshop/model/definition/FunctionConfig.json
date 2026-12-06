@@ -1,8 +1,7 @@
 {
   "functionId": {
-    "label": "函数 ID",
-    "placeholder": "输入 Function 标识",
-    "help": "后端 Function 执行引擎中注册的函数标识"
+    "label": "函数",
+    "help": "从当前本体域已注册的 Function 中选择，输入参数列表随所选函数的签名自动生成"
   },
   "inputs": {
     "label": "输入参数",

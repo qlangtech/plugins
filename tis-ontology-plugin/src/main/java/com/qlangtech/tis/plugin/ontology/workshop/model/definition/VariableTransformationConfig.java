@@ -6,6 +6,7 @@ import com.qlangtech.tis.manage.common.Option;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import org.apache.commons.lang3.StringUtils;
 
 import java.util.List;
 
@@ -28,6 +29,18 @@ public class VariableTransformationConfig extends VariableDefinitionConfig {
   @Override
   public boolean isBackendComputed() {
     return false;
+  }
+
+  /** 三段：上游变量 + 变换方式；parameters 是可选 JSON 参数，配了才输出并截断 */
+  @Override
+  public StringBuffer getConfigDescription() {
+    StringBuffer d = new StringBuffer();
+    d.append("src:").append(literiaVal(this.sourceVariableId))//
+            .append(",transform:").append(literiaVal(this.transformationType));
+    if (StringUtils.isNotBlank(this.parameters)) {
+      d.append(",params:").append(StringUtils.abbreviate(this.parameters, 64));
+    }
+    return d;
   }
 
   @TISExtension

@@ -1,12 +1,12 @@
 {
   "objectVariableId": {
-    "label": "源 Object 变量 ID",
-    "placeholder": "输入源变量 ID",
-    "help": "需要提取属性的对象变量"
+    "label": "源对象变量",
+    "placeholder": "请选择对象集变量",
+    "help": "提供对象值的变量（对象集合类型）；其值须为单个对象（如点击选中写回的变量）才能提取属性"
   },
   "propertyName": {
     "label": "属性名称",
-    "placeholder": "输入属性名称",
-    "help": "从对象中提取的属性字段名"
+    "placeholder": "请选择属性",
+    "help": "从上游对象值中提取的属性；候选跟随「源对象变量」的选择联动"
   }
 }

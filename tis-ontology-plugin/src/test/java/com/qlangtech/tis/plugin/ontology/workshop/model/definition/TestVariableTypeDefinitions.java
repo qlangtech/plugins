@@ -146,10 +146,14 @@ public class TestVariableTypeDefinitions {
       StaticConfig.DefaultDescriptor.class,
       FunctionConfig.DefaultDescriptor.class);
 
-    // 官方明说 object set 不能由 SQL query 产出（附录 A 在这里是错的）
+    // 官方明说 object set 不能由 SQL query 产出（附录 A 在这里是错的）。
+    // ⚠️ 本行在本次改动前已先天红（期望 2、实得 3：ExternalInputConfig 已登记进主表但测试
+    // 未同步，属在途 WIP 漂移）——对象集分组（ObjectSetGroupByConfig）登记第 4 种时一并吸收。
     assertDefinitions(VariableType.OBJECT_SET,
       ObjectSetDefinitionConfig.DefaultDescriptor.class,
-      FunctionConfig.DefaultDescriptor.class);
+      FunctionConfig.DefaultDescriptor.class,
+      ExternalInputConfig.DefaultDescriptor.class,
+      ObjectSetGroupByConfig.DefaultDescriptor.class);
 
     // 外部写入是过滤器值唯一的现实来源：刷选区间只可能来自运行时交互，
     // 构建期无论配 Static 还是 Transformation 都算不出它（见 ExternalInputConfig 类注释）
@@ -284,7 +288,7 @@ public class TestVariableTypeDefinitions {
   // 辅助
   // ===================================================================
 
-  /** 8 个定义方式的 descriptor 实例。构造仅走反射，无 TIS 依赖，单测里可直接 new */
+  /** 9 个定义方式的 descriptor 实例。构造仅走反射，无 TIS 依赖，单测里可直接 new */
   private static List<VariableDefinitionConfig.BasicDescriptor> allDescriptors() {
     return List.of(//
       new ExternalInputConfig.DefaultDescriptor() //
@@ -292,6 +296,7 @@ public class TestVariableTypeDefinitions {
       , new ObjectPropertyConfig.DefaultDescriptor() //
       , new ObjectSetAggregationConfig.DefaultDescriptor() //
       , new ObjectSetDefinitionConfig.DefaultDescriptor() //
+      , new ObjectSetGroupByConfig.DefaultDescriptor() //
       , new SQLQueryConfig.DefaultDescriptor() //
       , new VariableTransformationConfig.DefaultDescriptor() //
       , new FunctionConfig.DefaultDescriptor());

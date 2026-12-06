@@ -1,17 +1,13 @@
-package com.qlangtech.tis.plugin.ontology.workshop.model;
+package com.qlangtech.tis.plugin.ontology.workshop.widget.impl.metric;
 
 import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.Describable;
-import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.IPluginStore;
 import com.qlangtech.tis.plugin.MultiDescribleElementSetSelector;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
-import com.qlangtech.tis.plugin.ontology.workshop.enums.VariableType;
-import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.WidgetOptionHelper;
-import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.chartxy.AbstractNumericFormatting;
 
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -33,6 +29,13 @@ import java.util.List;
  * {@code showSecondaryMetric} 布尔开关。时间序列可视化只在卡片布局下支持，已下移到
  * {@link CardLayout#visualization}，本类不再承载。
  *
+ * <h3>valueType 多态化（2026-12）</h3>
+ * 原 {@code ValueType} 枚举 + 平铺的 {@code valueVariable}/{@code numericFormatting}
+ * 三字段改为单个多态字段 {@link #valueType}（{@link AbstractMetricValueType} 两实现）：
+ * 字符串 / 数值各自携带自己的取值变量候选与（数值档的）格式化配置 —— 三者的强相关性
+ * 在结构上不可再拆散。ordinal 3 / 4 留空（按 WorkshopWidget 既有约定，删字段后不重排）；
+ * 旧元素由 {@code WorkshopWidgetStore} 的 omitField 兜底。
+ *
  * @author 百岁 (baisui@qlangtech.com)
  */
 public class MetricConfig implements Describable<MetricConfig>, Serializable,
@@ -41,7 +44,6 @@ public class MetricConfig implements Describable<MetricConfig>, Serializable,
     private static final long serialVersionUID = 1L;
 
     public static final String KEY_VALUE_TYPE = "valueType";
-    public static final String KEY_VALUE_VARIABLE = "valueVariable";
 
     /** 指标标签；同时是子表单行的 identity */
     @FormField(identity = true, ordinal = 0, type = FormFieldType.INPUTTEXT,
@@ -51,23 +53,12 @@ public class MetricConfig implements Describable<MetricConfig>, Serializable,
     @FormField(ordinal = 1, type = FormFieldType.TEXTAREA)
     public String description;
 
-    @FormField(ordinal = 2, type = FormFieldType.ENUM, validate = {Validator.require})
-    public ValueType valueType = ValueType.NUMBER;
-
     /**
-     * 指标取值来源变量。
-     * <p>
-     * 选项按 {@link ValueType} 的两档（字符串 / 数值）供给 —— 两者都放进来，
-     * 让「取了哪种变量」与「valueType 选了什么」能对得上，而不是靠使用者自己记住。
+     * 取值类型（string / number 两态多态）：各实现自带取值变量候选与格式化配置。
+     * Java 初值 {@link NumberValueType} —— 数值指标是主场景。
      */
-    @FormField(ordinal = 3, type = FormFieldType.SELECTABLE, validate = {Validator.require})
-    public String valueVariable; // 变量 ID
-
-    /**
-     * 数值格式化（off / 启用两态多态）。
-     */
-    @FormField(ordinal = 4, validate = {Validator.require})
-    public AbstractNumericFormatting numericFormatting = new NumericFormatting();
+    @FormField(ordinal = 2, validate = {Validator.require})
+    public AbstractMetricValueType valueType = new NumberValueType();
 
     /**
      * 条件格式化规则，由子表单结构化管理，按列表顺序求值、首条命中生效。
@@ -75,6 +66,7 @@ public class MetricConfig implements Describable<MetricConfig>, Serializable,
     @FormField(ordinal = 5, type = FormFieldType.MULTI_DESCRIBLE_PLUGIN, desClazz = ConditionalFormatRule.class)
     public List<ConditionalFormatRule> conditionalFormatting = new ArrayList<>();
 
+    // ordinal 3 / 4 留空：原 valueVariable / numericFormatting 已下沉到 valueType 多态实现
     // ordinal 6 / 7 留空：原 showVisualization / visualization 已下移到 CardLayout.visualization
     // ordinal 8 留空：原 showSecondaryMetric 布尔开关已由 secondaryMetric 的 off 子类取代
     // （按 WorkshopWidget 既有约定，删字段后序位留空、不重排）
@@ -96,20 +88,18 @@ public class MetricConfig implements Describable<MetricConfig>, Serializable,
 
     /**
      * XStream 反序列化不跑构造器与字段初值：早于本次改造落盘的指标行里
-     * {@code secondaryMetric} 可能整个缺失，补成 off，避免前端渲染时 NPE。
+     * {@code secondaryMetric} / {@code valueType} 可能整个缺失，补默认值，避免前端渲染时 NPE。
      */
     private Object readResolve() {
         if (this.secondaryMetric == null) {
             this.secondaryMetric = new SecondaryMetricOff();
         }
-        if (this.secondaryMetric instanceof SecondaryMetricConfig secondaryMetricConfig) {
-            secondaryMetricConfig.normalize();
-        }
         if (this.conditionalFormatting == null) {
             this.conditionalFormatting = new ArrayList<>();
         }
-        this.numericFormatting = this.numericFormatting == null
-                ? new NumericFormatting() : this.numericFormatting;
+        if (this.valueType == null) {
+            this.valueType = new NumberValueType();
+        }
         return this;
     }
 
@@ -123,8 +113,8 @@ public class MetricConfig implements Describable<MetricConfig>, Serializable,
 
         public DefaultDescriptor() {
             super();
-            this.registerSelectOptions(KEY_VALUE_VARIABLE,
-                    () -> WidgetOptionHelper.getVariableOptions(VariableType.STRING, VariableType.NUMERIC));
+            // 本类自身不再有 SELECTABLE 字段：取值变量候选随 valueType 多态实现各自注册
+            // （StringValueType / NumberValueType 的 descriptor）
         }
 
         @Override
@@ -144,33 +134,19 @@ public class MetricConfig implements Describable<MetricConfig>, Serializable,
 
         @Override
         public List<ColConfig> colsConfig() {
-            // width 是百分比（见前端 MultiChildViewDescriptor.colWidth），三列合计 100
+            // width 是百分比（见前端 MultiChildViewDescriptor.colWidth），三列合计 100。
+            // ⚠️ valueType 不做列：type-13 表格的 cellText 对嵌套 Describable 字段取不到值
+            // （见前端 MultiChildViewDescriptor#cellText），渲染恒为空串；类型摘要在编辑面板里看。
             return Lists.newArrayList(
-                    new ColConfig("label", 30).setClickable(),
-                    new ColConfig("valueVariable", 40),
-                    new ColConfig("valueType", 30));
+                    new ColConfig("label", 35).setClickable(),
+                    new ColConfig("description", 40),
+                    new ColConfig("order", 25));
         }
 
         @Override
         protected RowDragDropCfg isEnableRowDragDrop() {
             // 指标的展示顺序由用户拖拽决定
             return new RowDragDropCfg(true, "order");
-        }
-    }
-
-    public enum ValueType implements DescriptorUseableShortComment {
-        STRING("字符串"),
-        NUMBER("数值");
-
-        public final String label;
-
-        ValueType(String label) {
-            this.label = label;
-        }
-
-        @Override
-        public String shortComment() {
-            return this.label;
         }
     }
 }

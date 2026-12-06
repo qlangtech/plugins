@@ -11,21 +11,8 @@
   },
   "comparator": {
     "label": "比较符",
-    "help": "数值与字符串均可比较；「介于」使用下界/上界，其余使用比较值",
+    "help": "选中比较符后，比较值 / 区间上下界在实现子表单中填写",
     "dftVal": "LESS_THAN_OR_EQUALS"
-  },
-  "operand": {
-    "label": "比较值",
-    "help": "单值比较时的操作数（数字或字符串）；「介于」请改用下界/上界",
-    "placeholder": "如：0"
-  },
-  "lowerBound": {
-    "label": "下界",
-    "help": "仅「介于 / 不介于」使用；留空或填 any 表示无下界"
-  },
-  "upperBound": {
-    "label": "上界",
-    "help": "仅「介于 / 不介于」使用；留空或填 any 表示无上界（即「1000 and any」）"
   },
   "color": {
     "label": "文本颜色",

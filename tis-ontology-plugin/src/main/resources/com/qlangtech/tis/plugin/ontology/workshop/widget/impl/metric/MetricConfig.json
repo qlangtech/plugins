@@ -10,18 +10,8 @@
   },
   "valueType": {
     "label": "值类型",
-    "help": "指标值的数据类型：字符串或数值；数值型才会应用数值格式化与数值比较",
-    "dftVal": "NUMBER"
-  },
-  "valueVariable": {
-    "label": "值变量",
-    "help": "提供指标值的变量（选项包含字符串 / 数值两档）",
-    "placeholder": "请选择变量"
-  },
-  "numericFormatting": {
-    "label": "数值格式化",
-    "help": "数值类型指标的格式化配置；选 off 则按原始数值展示",
-    "dftVal": "Numeric Formatting"
+    "help": "指标取值的类型：字符串（只列字符串变量）/ 数值（只列数值变量，并带数值格式化配置）",
+    "dftVal": "Number"
   },
   "conditionalFormatting": {
     "label": "条件格式化",

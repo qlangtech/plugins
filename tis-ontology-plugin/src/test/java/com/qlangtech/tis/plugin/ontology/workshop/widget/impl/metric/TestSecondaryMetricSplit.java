@@ -1,4 +1,4 @@
-package com.qlangtech.tis.plugin.ontology.workshop.model;
+package com.qlangtech.tis.plugin.ontology.workshop.widget.impl.metric;
 
 import com.alibaba.fastjson.JSONObject;
 import com.qlangtech.tis.extension.Descriptor;
@@ -35,7 +35,7 @@ import java.util.stream.Collectors;
  */
 public class TestSecondaryMetricSplit {
 
-    private static final String PKG = "com.qlangtech.tis.plugin.ontology.workshop.model";
+    private static final String PKG = "com.qlangtech.tis.plugin.ontology.workshop.widget.impl.metric";
 
     private static final Comparator<Class<?>> BY_CLASS_NAME =
             Comparator.comparing((Class<?> c) -> c.getName());
@@ -76,16 +76,21 @@ public class TestSecondaryMetricSplit {
     @Test
     public void enabledSubclassFieldsAreRequiredAndDescribed() {
         Map<String, FormField> fields = formFieldsOf(SecondaryMetricConfig.class);
-        Assert.assertEquals("启用实现应恰有 label / valueType / valueVariable / numericFormatting 四个表单字段",
-                new TreeSet<>(Arrays.asList("label", "valueType", "valueVariable", "numericFormatting")),
+        Assert.assertEquals("启用实现应恰有 label / valueType 两个表单字段"
+                        + "（2026-12：valueVariable / numericFormatting 已下沉到 valueType 多态实现）",
+                new TreeSet<>(Arrays.asList("label", "valueType")),
                 new TreeSet<>(fields.keySet()));
 
-        for (String name : new String[]{"valueType", "valueVariable"}) {
-            Assert.assertTrue(SecondaryMetricConfig.class.getSimpleName() + "." + name
-                            + " 必须带 Validator.require：多态化后「选启用」就是显式启用动作，"
-                            + "此时字段不能留空（否则可保存 enabled + 空变量的空壳配置）",
-                    Arrays.asList(fields.get(name).validate()).contains(Validator.require));
-        }
+        Assert.assertTrue(SecondaryMetricConfig.class.getSimpleName() + ".valueType"
+                        + " 必须带 Validator.require：多态化后「选启用」就是显式启用动作，"
+                        + "此时字段不能留空（否则可保存 enabled + 空变量的空壳配置）",
+                Arrays.asList(fields.get("valueType").validate()).contains(Validator.require));
+
+        // 取值变量要求随多态实现下沉：基类的共享字段仍是必填
+        Map<String, FormField> valueTypeFields = formFieldsOf(AbstractMetricValueType.class);
+        Assert.assertTrue("AbstractMetricValueType.valueVariable 必须带 Validator.require"
+                        + "（两个实现的取值变量都不允许留空）",
+                Arrays.asList(valueTypeFields.get("valueVariable").validate()).contains(Validator.require));
 
         JSONObject resource = TisPluginFormTestSupport.formResource(SecondaryMetricConfig.class.getName());
         Assert.assertNotNull("启用实现声明了 @FormField，必须有 SecondaryMetricConfig.json"

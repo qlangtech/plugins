@@ -1,13 +1,11 @@
 {
   "objectSetVariableId": {
-    "label": "源 Object Set 变量 ID",
-    "placeholder": "输入源变量 ID",
-    "help": "需要进行聚合计算的对象集合变量"
+    "label": "源对象集变量",
+    "help": "需要进行聚合计算的对象集合变量；选定后「聚合属性」候选随之联动"
   },
   "propertyType": {
-    "label": "属性类型",
-    "placeholder": "输入属性名称",
-    "help": "聚合计算所针对的属性字段名"
+    "label": "聚合属性",
+    "help": "聚合计算所针对的属性，候选跟随「源对象集变量」的选择联动（由该变量的对象类型决定）"
   },
   "aggregationType": {
     "label": "聚合方式",

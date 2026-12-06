@@ -511,6 +511,14 @@ public class DefaultOntologyAction extends OntologyAction {
                     // 那条路受 contentHash 预览缓存约束，displayConfig 变更不会改 groovy/json 哈希。
                     result.put("displayConfig",
                             DisplayConfig.runtimeProps(paramPool == null ? null : paramPool.displayConfig));
+                    // 提交按钮文案 / 成功提示定制（参数池 submitButton / successMessage）随表单
+                    // 一并下发，运行时模态与详情页 Form 预览（resolveActionForm 通道）口径一致：
+                    // CustomizeContent#content() 未定制或内容为空时返回 empty → 置 null，
+                    // 前端回落缺省「提交」与服务端 message。ofNullable 兜存量 XML 字段缺失。
+                    result.put("submitButtonLabel", Optional.ofNullable(paramPool)
+                            .map(p -> p.submitButton).flatMap(CustomizeContent::content).orElse(null));
+                    result.put("successMessage", Optional.ofNullable(paramPool)
+                            .map(p -> p.successMessage).flatMap(CustomizeContent::content).orElse(null));
                     result.put("ridFieldName", defaultAction.resolveObjectIdentityParam(paramMeta));
                     // 规则类型决定前端模态框的提交语义：DELETE_OBJECT / DELETE_LINK 时换成危险按钮
                     // 并携带 deleteConfirmed，其余规则保持普通「提交」。

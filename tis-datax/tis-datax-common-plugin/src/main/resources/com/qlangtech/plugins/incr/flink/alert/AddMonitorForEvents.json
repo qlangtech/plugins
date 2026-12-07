@@ -22,36 +22,6 @@
   "alertChannel": {
     "label": "报警渠道",
     "enumMode": "multiple",
-    "help": "选择需要的报警发送渠道",
-    "creator": {
-      "label": "配置",
-      "plugin": [
-        {
-          "hetero": "params-cfg",
-          "targetItemDesc": "AlertChannel",
-          "descName": "WeCom_Chan"
-        },
-        {
-          "hetero": "params-cfg",
-          "targetItemDesc": "AlertChannel",
-          "descName": "DingTalk_Chan"
-        },
-        {
-          "hetero": "params-cfg",
-          "targetItemDesc": "AlertChannel",
-          "descName": "Lark_Chan"
-        },
-        {
-          "hetero": "params-cfg",
-          "targetItemDesc": "AlertChannel",
-          "descName": "Email_Chan"
-        },
-        {
-          "hetero": "params-cfg",
-          "targetItemDesc": "AlertChannel",
-          "descName": "Http_Chan"
-        }
-      ]
-    }
+    "help": "选择需要的报警发送渠道"
   }
 }

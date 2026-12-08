@@ -109,7 +109,9 @@ public class OntologyPropertyCreatorFactory implements ElementCreatorFactory<Ont
         //ElementCreatorFactory.super.appendExternalJsonProp(propertyType, biz);
         ObjectTypeProfile objTypeProfile = OneStepOfMultiSteps.getPreviousStepInstance(ObjectTypeProfile.class, false);
         if (objTypeProfile != null) {
-            // 说明是创建流程，更新流程'objTypeProfile' 为null
+            // 创建流程：前一步已选绑定物理表，随 enum 附带列元数据作为属性列表初始行；
+            // 更新流程没有「前一步实例」（objTypeProfile 为 null），物理表导入初始行不适用，
+            // 该场景下已有属性由 item vals（cols）下发
             List<ColumnMetaData> cols =
                     Objects.requireNonNull(objTypeProfile.binding, "binding can not be null").resolveTabCols();
             biz.put(ColumnMetaData.KEY_COLS_METADATA
@@ -125,8 +127,12 @@ public class OntologyPropertyCreatorFactory implements ElementCreatorFactory<Ont
 //                        prop.description = col.getComment();
                         return prop;
                     }).toList());
-            biz.put("ontologyTypes", Option.toJson(OntologyType.availableTypes()));
         }
+        // 类型列下拉候选（ontologyTypes）：创建 / 更新两条流程都必须下发。曾经整个载荷都锁在
+        // 创建流程分支里，更新流程（justGetItemRelevant 的 allStepDesc）拿不到该载荷：
+        // 前端元组编辑器 OntologyProps 分支对缺失的 cols-metadata 兜底成 undefined 直接 NPE
+        // （"reading 'map'"），即使不炸类型下拉也恒空
+        biz.put("ontologyTypes", Option.toJson(OntologyType.availableTypes()));
     }
 
     @Override

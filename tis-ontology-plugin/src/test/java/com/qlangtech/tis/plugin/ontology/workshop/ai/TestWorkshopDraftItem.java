@@ -73,4 +73,26 @@ public class TestWorkshopDraftItem {
             Assert.assertTrue(expect.getMessage().contains("kind"));
         }
     }
+
+    /**
+     * 框架探针契约：tuplelist 列元数据装配（MultiItemsViewType.getElementPropertyKeys）
+     * 以 {@code createDefault} 产物为样本做 commons-beanutils 属性枚举 —— 必须返回
+     * 可实例化空壳且枚举不炸（曾因抛 UnsupportedOperationException 导致向导首屏/
+     * 编辑回填整链报错）。此处镜像框架用法验证。
+     */
+    @Test
+    public void testCreateDefaultProbeSupportsBeanIntrospection() throws Exception {
+        Object probe = new WorkshopDraftItemCreatorFactory().createDefault(new JSONObject());
+        Assert.assertNotNull(probe);
+        java.beans.PropertyDescriptor[] descs //
+                = org.apache.commons.beanutils.BeanUtilsBean2.getInstance()
+                .getPropertyUtils().getPropertyDescriptors(probe);
+        Assert.assertTrue("探针实例应可枚举出属性描述符", descs.length > 0);
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (java.beans.PropertyDescriptor d : descs) {
+            names.add(d.getName());
+        }
+        Assert.assertTrue("应含行渲染所需的属性键",
+                names.containsAll(java.util.List.of("id", "kind", "name", "summary", "selected")));
+    }
 }

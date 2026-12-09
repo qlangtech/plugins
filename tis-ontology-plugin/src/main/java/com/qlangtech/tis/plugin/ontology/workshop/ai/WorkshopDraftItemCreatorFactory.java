@@ -90,14 +90,23 @@ public class WorkshopDraftItemCreatorFactory implements ElementCreatorFactory<Wo
         return ViewContent.WorkshopDraftPreview;
     }
 
+    /**
+     * ⚠️ 框架在装配 tuplelist 视图列元数据时会以本方法产物为<b>探针</b>
+     * （{@code MultiItemsViewType.getElementPropertyKeys} → commons-beanutils 枚举
+     * 属性描述符），Step3 描述符每次组装都会触发 —— 必须返回可实例化的空壳，
+     * 抛异常会让向导首屏/编辑回填整链报错。探针实例用完即弃，不下发前端。
+     */
     @Override
     public WorkshopDraftItem createDefault(JSONObject targetCol) {
-        // 预览行只来源于注册器草稿，不存在"用户新增一行"的路径
-        throw new UnsupportedOperationException("workshop draft item can not be created manually");
+        return new WorkshopDraftItem(0, WorkshopDraftItem.DraftKind.variable,
+                org.apache.commons.lang3.StringUtils.EMPTY,
+                org.apache.commons.lang3.StringUtils.EMPTY, List.of(), List.of());
     }
 
     @Override
     public WorkshopDraftItem create(JSONObject targetCol, BiConsumer<String, String> errorProcess) {
-        throw new UnsupportedOperationException("workshop draft item can not be created manually");
+        // POST 侧行重建走 parsePostMCols，本方法与本 tuplelist 类型无关
+        //（Infer 的 BaseInferenceParseCreatorFactory 同款抛 NotSupportedException）
+        throw new javax.ws.rs.NotSupportedException("workshop draft item can not be created manually");
     }
 }

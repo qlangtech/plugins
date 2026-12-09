@@ -118,13 +118,10 @@ public class WorkshopAIGeneratePromptStep extends OneStepOfMultiSteps {
     public static class Desc extends OneStepOfMultiSteps.BasicDesc {
         public Desc() {
             super();
-            // ⚠️ 候选集必须惰性求值：@TISExtension 描述符可能在启动扫描期/无请求上下文
-            // 的线程里被实例化，LLMProvider.getExistProviders() 构造期急切取
-            // ThreadLocal IPluginContext 会 NPE（FieldRefConfig creator 惰性三坑同款）。
-            // loadAll + isAvailable 过滤与端点层缺省 provider 选取同口径。
-            this.registerSelectOptions("llmProvider", () ->
-                    LLMProvider.loadAll(IPluginContext.getThreadLocalInstance().getLoginUser())
-                            .stream().filter(LLMProvider::isAvailable).collect(java.util.stream.Collectors.toList()));
+            // getExistProviders 已改造为 FieldRefConfig.lazy：creator（useable() 描述符
+            // 扫描）与选项拉取全部惰性，描述符构造期（插件扫描期 / 单测 / 无请求上下文
+            // 线程）不触发任何重逻辑
+            this.registerSelectOptions("llmProvider", LLMProvider.getExistProviders());
         }
 
         @Override

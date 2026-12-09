@@ -68,22 +68,30 @@ public class WorkshopAIGeneratePreviewStep extends OneStepOfMultiSteps {
     public List<WorkshopDraftItem> draftItems;
 
     /**
-     * 当前请求是否为向导保存链（plugin meta hetero = {@code noStore}）；包内共享，
-     * Step2 的防误触发守卫复用（见 {@code WorkshopAIGeneratePromptStep#isRealSaveRequest}）。
+     * 当前请求是否为向导保存链；包内共享，Step2 的防误触发守卫复用
+     * （见 {@code WorkshopAIGeneratePromptStep#isRealSaveRequest}）。
      *
-     * <p>⚠️ meta 必须经 {@code ManipuldateUtils.instance} 从请求参数自建 —— 不能用
-     * 无参 {@code OntologyPluginMeta.createPluginMeta()}：它读 citrus ctx 属性且
-     * requireNonNull，而 {@code PluginAction.doSavePluginConfig} 全程不 putPluginMeta
-     * （只有 do_description_process / do_get_manipuldate_plugin 等读侧动作才 put），
-     * ctx 属性缺失会被外层 catch 吞成 false → 真保存被误判为渲染、生成被静默跳过。
+     * <p>⚠️ 请求里有<b>两层 plugin meta，判别必须走路由层</b>：
+     * <ul>
+     *   <li><b>路由层</b>：URL query {@code plugin=noStore:require}（{@code openPluginDialog}
+     *       的 {@code pluginTp} 经 {@code setPluginMeta} 进保存 URL）→
+     *       {@code PluginItems.getStore} 据此分流 {@code noSaveStore}。经
+     *       {@code pluginContext.getPluginMeta()}（BasicModule 读 {@code plugin} 参数现解析）可达；</li>
+     *   <li><b>域层</b>：POST body {@code manipulatePluginMeta=ontology-domain:...}（父层域 meta，
+     *       供 {@code ManipuldateUtils}/{@code getOntologyPluginMeta} 取 domain 与 update 标志）
+     *       —— 名字恒为 {@code ontology-domain}，拿它比对 noStore 恒 false（踩过的坑）；</li>
+     *   <li>citrus ctx 属性（KEY_PLUGIN_META）：保存链（doSavePluginConfig）全程无人 put，
+     *       无参 {@code createPluginMeta()} 在保存链必 null——也不可用。</li>
+     * </ul>
      */
-    static boolean isNoStoreMeta(IPluginContext pluginContext, Context currentCtx) {
-        com.qlangtech.tis.plugin.ds.manipulate.ManipulateItemsProcessor itemsProcessor //
-                = com.qlangtech.tis.plugin.ds.manipulate.ManipuldateUtils.instance(
-                pluginContext, currentCtx, null, (meta) -> {
-                });
-        return com.qlangtech.tis.util.HeteroEnum.noStore.getIdentity()
-                .equals(itemsProcessor.getPluginMeta().getName());
+    static boolean isNoStoreMeta(IPluginContext pluginContext) {
+        for (com.qlangtech.tis.util.IUploadPluginMeta m : pluginContext.getPluginMeta()) {
+            if (m instanceof UploadPluginMeta meta && com.qlangtech.tis.util.HeteroEnum.noStore
+                    .getIdentity().equals(meta.getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -100,7 +108,7 @@ public class WorkshopAIGeneratePreviewStep extends OneStepOfMultiSteps {
                                    OneStepOfMultiSteps[] preSavedStepPlugins) {
         super.processPreSaved(pluginContext, currentCtx, preSavedStepPlugins);
 
-        if (!WorkshopAIGeneratePromptStep.isRealSaveRequest(pluginContext, currentCtx)) {
+        if (!WorkshopAIGeneratePromptStep.isRealSaveRequest(pluginContext)) {
             // 编辑框回填渲染不校验（最终提交才校验，见类注释）
             return;
         }

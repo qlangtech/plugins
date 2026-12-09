@@ -60,7 +60,7 @@ public class WorkshopAIGeneratePromptStep extends OneStepOfMultiSteps {
                                    OneStepOfMultiSteps[] preSavedStepPlugins) {
         super.processPreSaved(pluginContext, currentCtx, preSavedStepPlugins);
 
-        if (!isRealSaveRequest(pluginContext, currentCtx)) {
+        if (!isRealSaveRequest(pluginContext)) {
             // 编辑框回填渲染（do_get_manipuldate_plugin → getInstancePropsJson →
             // processCurrentStep）也会走到这里 —— 不能误触草稿重生成
             return;
@@ -106,9 +106,9 @@ public class WorkshopAIGeneratePromptStep extends OneStepOfMultiSteps {
      * {@code processPreSaved} 两条链路都会经过 —— 以此防止「打开编辑框」误触
      * 生成 / 校验逻辑。
      */
-    static boolean isRealSaveRequest(IPluginContext pluginContext, Context currentCtx) {
+    static boolean isRealSaveRequest(IPluginContext pluginContext) {
         try {
-            return WorkshopAIGeneratePreviewStep.isNoStoreMeta(pluginContext, currentCtx);
+            return WorkshopAIGeneratePreviewStep.isNoStoreMeta(pluginContext);
         } catch (Exception e) {
             return false;
         }

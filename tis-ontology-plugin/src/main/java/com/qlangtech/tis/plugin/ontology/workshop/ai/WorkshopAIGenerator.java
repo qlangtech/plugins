@@ -30,11 +30,13 @@ import com.qlangtech.tis.plugin.ontology.Ontology;
 import com.qlangtech.tis.plugin.ontology.OntologyAction;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.model.ActionSpec;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.model.ComponentSelection;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.model.DraftArtifact;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.model.GeneratedAction;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.model.GenerationBatch;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.model.GenerationResult;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.model.VariableProfile;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.model.WidgetProfile;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.model.WorkshopDraftItem;
 import com.qlangtech.tis.plugin.ontology.workshop.enums.VariableType;
 import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopVariable;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.WorkshopWidget;
@@ -50,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -79,6 +82,12 @@ import java.util.stream.Collectors;
  */
 public class WorkshopAIGenerator {
 
+    /**
+     * 测试钩子：嵌套 Descriptor 的泛型断言（外层类固定为 WorkshopModule）使测试
+     * 无法子类化本类，打桩 generator 以 ThreadLocal 钩子注入（try/finally 清理，
+     * 不泄漏到生产路径——生产路径 TEST_GENERATOR_HOOK 恒为 null 走真实装配）。
+     */
+    public static final ThreadLocal<WorkshopAIGenerator> TEST_GENERATOR_HOOK = new ThreadLocal<>();
     private static final Logger logger = LoggerFactory.getLogger(WorkshopAIGenerator.class);
 
     /** 选型 tool 循环轮次上限：两 tool 最多 8 轮，防模型打转 */
@@ -112,6 +121,25 @@ public class WorkshopAIGenerator {
         this.toolHandler = Objects.requireNonNull(toolHandler, "toolHandler can not be null");
         this.schemaRegistry = Objects.requireNonNull(schemaRegistry, "schemaRegistry can not be null");
         this.actionInstanceBuilder = new ActionInstanceBuilder(llmProvider, schemaRegistry);
+    }
+
+    /**
+     * 真实装配（生产口径：真实 GraphRAG 单例 + 真实 collector + 指定 provider）。
+     * protected 是有意的：单测（TestWorkshopAIGenerateEndpoint）按
+     * {@code createModuleService} 同款思路覆盖注入打桩 generator。
+     */
+    public static WorkshopAIGenerator newAIWorkshopGenerator(LLMProvider provider) {
+        WorkshopAIGenerator testHook = TEST_GENERATOR_HOOK.get();
+        if (testHook != null) {
+            return testHook;
+        }
+        PromptBuilder promptBuilder = new PromptBuilder(
+                new OntologyContextRetriever(
+                        com.qlangtech.tis.plugin.ontology.graphrag.DefaultGraphRAGService.getInstance()),
+                new WidgetProfileCollector(), new VariableProfileCollector());
+        ComponentSchemaRegistry registry = new ComponentSchemaRegistry();
+        return new WorkshopAIGenerator(provider, promptBuilder,
+                new ToolHandler(registry), registry);
     }
 
     /** 供冒烟 / 端点层先建 bundle（一次检索）再走 {@link #selectComponents(PromptBuilder.SystemPromptBundle, String, ProgressCallback)} */
@@ -241,6 +269,9 @@ public class WorkshopAIGenerator {
      * @param existingWidgetIds 模块存量 widget identity（首次生成传空 set）
      * @param cb                进度回调，可为 null；percent 按实例数比例推进，
      *                          message 形如 "已生成变量 订单列表(2/5)"
+     * @param itemSink          草稿条目汇（step-22 向导预览用）：每个实例通过校验后
+     *                          立即装配 {@link WorkshopDraftItem} 推给注册器（SSE 实时
+     *                          上屏）；可为 null（旧端点一把梭路径不消费）
      * @return 已通过全部校验、尚未落盘的批产物（落盘由 step-18 消费）
      * @throws GenerationException profile 缺失 / LLM 调用失败 / 修复环用尽 /
      *                             Action 前置校验失败 / 整批终验未过
@@ -252,6 +283,20 @@ public class WorkshopAIGenerator {
                                              Map<String, VariableType> existingVarTypes,
                                              Set<String> existingWidgetIds,
                                              ProgressCallback cb) {
+        // 既有调用方（TestGenerationLoop / TestRealProviderWorkshopSmoke）兼容入口：
+        // 不消费草稿条目汇
+        return generateInstances(selection, requirementDesc, reusedOts, ontologyDomainId,
+                existingVarTypes, existingWidgetIds, cb, null);
+    }
+
+    public GenerationBatch generateInstances(ComponentSelection selection,
+                                             String requirementDesc,
+                                             List<String> reusedOts,
+                                             String ontologyDomainId,
+                                             Map<String, VariableType> existingVarTypes,
+                                             Set<String> existingWidgetIds,
+                                             ProgressCallback cb,
+                                             Consumer<WorkshopDraftItem> itemSink) {
         Objects.requireNonNull(selection, "selection can not be null");
         Objects.requireNonNull(existingVarTypes, "existingVarTypes can not be null");
         Objects.requireNonNull(existingWidgetIds, "existingWidgetIds can not be null");
@@ -264,6 +309,9 @@ public class WorkshopAIGenerator {
 
         Map<String, VariableProfile> varProfiles = this.promptBuilder.variableProfilesById();
         Map<String, WidgetProfile> widgetProfiles = this.promptBuilder.widgetProfilesById();
+        // 草稿条目 id 发放器（1 起算，生成顺序即 id 序；重跑 = 新一轮 generateInstances
+        // 从 1 重发 —— 注册器 resetForRerun 已清空旧条目，不会撞 id）
+        java.util.concurrent.atomic.AtomicInteger draftIdSeq = new java.util.concurrent.atomic.AtomicInteger(0);
 
         // ══ 变量轮 ══
         List<WorkshopVariable> variables = new ArrayList<>();
@@ -283,6 +331,11 @@ public class WorkshopAIGenerator {
             varNamePool.add(variable.getName());
             varId2Type.put(variable.getName(), variable.getVariableType());
             done[0]++;
+            if (itemSink != null) {
+                itemSink.accept(new WorkshopDraftItem(draftIdSeq.incrementAndGet(), WorkshopDraftItem.DraftKind.variable,
+                        variable.getName(), variable.getVariableType().name(),
+                        List.of(), List.of()));
+            }
             if (cb != null) {
                 cb.onProgress(done[0] * 100 / total,
                         "已生成变量 " + variable.getName() + "(" + done[0] + "/" + total + ")"
@@ -300,6 +353,11 @@ public class WorkshopAIGenerator {
             actions.add(action);
             batchActionNames.add(action.actionName());
             done[0]++;
+            if (itemSink != null) {
+                itemSink.accept(new WorkshopDraftItem(draftIdSeq.incrementAndGet(), WorkshopDraftItem.DraftKind.action,
+                        action.actionName(), action.host().getDisplayName(),
+                        List.of(), List.of()));
+            }
             if (cb != null) {
                 cb.onProgress(done[0] * 100 / total,
                         "已生成 Action " + action.actionName() + "(" + done[0] + "/" + total + ")");
@@ -325,6 +383,12 @@ public class WorkshopAIGenerator {
             widgets.add(widget);
             widgetIdPool.add(widget.id);
             done[0]++;
+            if (itemSink != null) {
+                itemSink.accept(new WorkshopDraftItem(draftIdSeq.incrementAndGet(), WorkshopDraftItem.DraftKind.widget,
+                        widget.id, widget.title,
+                        DraftRefsExtractor.extractVarRefs(widget.id, widget),
+                        DraftRefsExtractor.extractActionRefs(widget)));
+            }
             if (cb != null) {
                 cb.onProgress(done[0] * 100 / total,
                         "已生成 widget " + widget.title + "(" + done[0] + "/" + total + ")"
@@ -376,18 +440,21 @@ public class WorkshopAIGenerator {
     // ===================================================================
 
     /**
-     * 顶层编排收口：选型（step-12）→ 生成（step-16/16.5）→ 落盘（step-18/19，
-     * 含 buildDefaultPage 页面拼装）→ {@link GenerationResult}。
+     * step-22 向导路径：「只出草稿、不落盘」—— 选型（step-12）→ 生成（step-16/16.5）
+     * → 页面拼装（v1 确定性），三段全部内存态。
      *
-     * <p>进度节点：选型轮的逐轮消息 + 逐实例消息 + 落盘逐段消息全部经
-     * {@code cb} 透传（端点层把回调转成 SSE PROGRESS 事件）。
+     * <p>逐实例草稿条目（{@link WorkshopDraftItem}）经 {@code itemSink} 推给
+     * {@code WorkshopDraftRegistry}（SSE 实时上屏 + 留底）；调用方负责线程上下文铺底
+     * （{@code WorkshopDraftRegistry#startDraft} / 端点层 supplyAsync 同款捕获-铺底-清除）。
      *
-     * @param req        端点层解析出的请求参数
-     * @param cb         进度回调（端点层 SSE 转发；可为 null）
-     * @return 面向前端的生成摘要（SSE DONE 事件载荷）
-     * @throws GenerationException 全链路任何失败（消息可读，端点层转 ERROR 事件）
+     * @param req      请求参数
+     * @param cb       进度回调（可为 null）
+     * @param itemSink 草稿条目汇（可为 null：旧端点一把梭路径不消费）
+     * @return 草稿产物（活实例聚合，只能驻留服务端，不能序列化往返）
+     * @throws GenerationException 全链路任何失败（消息可读）
      */
-    public GenerationResult generate(GenerateRequest req, ProgressCallback cb) {
+    public DraftArtifact generateDraft(GenerateRequest req, ProgressCallback cb,
+                                       Consumer<WorkshopDraftItem> itemSink) {
         // ══ 选型 ══
         PromptBuilder.SystemPromptBundle bundle //
                 = this.promptBuilder.buildSelectionPrompt(req.ontologyDomainId(), req.requirementDesc());
@@ -397,7 +464,7 @@ public class WorkshopAIGenerator {
         GenerationBatch batch = generateInstances(selection, req.requirementDesc(),
                 bundle.getReusedObjectTypes(), req.ontologyDomainId(),
                 loadExistingVarTypes(req.ontologyDomainId(), req.moduleName()),
-                loadExistingWidgetIds(req.ontologyDomainId(), req.moduleName()), cb);
+                loadExistingWidgetIds(req.ontologyDomainId(), req.moduleName()), cb, itemSink);
 
         // ══ 页面拼装（v1 确定性，不用 LLM）══
         com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopPage page //
@@ -406,6 +473,27 @@ public class WorkshopAIGenerator {
                         .values().stream()
                         .filter((p) -> selection.widgetImpls().contains(p.widgetType()))
                         .collect(java.util.stream.Collectors.toList()));
+
+        return new DraftArtifact(batch, page, bundle.getReusedObjectTypes(),
+                this.promptBuilder.widgetProfilesById());
+    }
+
+    /**
+     * 顶层编排收口（step-20 旧端点路径，行为不变）：{@link #generateDraft} 一把梭 +
+     * 落盘（step-18/19）→ {@link GenerationResult}。
+     *
+     * <p>进度节点：选型轮的逐轮消息 + 逐实例消息 + 落盘逐段消息全部经
+     * {@code cb} 透传（端点层把回调转成 SSE PROGRESS 事件）。
+     *
+     * @param req 端点层解析出的请求参数
+     * @param cb  进度回调（端点层 SSE 转发；可为 null）
+     * @return 面向前端的生成摘要（SSE DONE 事件载荷）
+     * @throws GenerationException 全链路任何失败（消息可读，端点层转 ERROR 事件）
+     */
+    public GenerationResult generate(GenerateRequest req, ProgressCallback cb) {
+        DraftArtifact draft = generateDraft(req, cb, null);
+        GenerationBatch batch = draft.batch();
+        com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopPage page = draft.page();
 
         // ══ 落盘 ══
         // ⚠️ generate 可能跑在端点层的异步线程上（step-20 supplyAsync），线程上下文
@@ -425,11 +513,8 @@ public class WorkshopAIGenerator {
                 batch.actions().stream().map(GeneratedAction::actionName)
                         .collect(Collectors.toList()),
                 List.of(page.id),
-                bundle.getReusedObjectTypes(),
-                "生成完成：变量 " + batch.variables().size() + " 个、Action "
-                        + batch.actions().size() + " 个、widget " + batch.widgets().size()
-                        + " 个、页面「" + page.displayName + "」（sections "
-                        + page.sections.size() + " 个）");
+                draft.reusedObjectTypes(),
+                "生成完成：" + draft.describeSummary());
         logger.info("workshop_ai_generate done: persisted={} identities, result={}",
                 persisted.size(), result);
         return result;

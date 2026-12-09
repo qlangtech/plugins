@@ -1,0 +1,11 @@
+{
+  "llmProvider": {
+    "label": "大模型",
+    "help": "用于生成 Workshop 的 LLM 接口（候选 = 已配置且 isAvailable 的 Provider，经 registerSelectOptions 下发，不在此重复配 creator）"
+  },
+  "requirementDesc": {
+    "label": "需求描述",
+    "help": "用自然语言描述要生成的 Workshop 应用（页面、变量、动作），点击「下一步」后 AI 异步生成草稿，可在下一步预览并逐条调整",
+    "placeholder": "例如：创建一个订单运营看板，包含订单对象集变量、订单表格、按状态统计的图表和筛选器"
+  }
+}

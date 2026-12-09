@@ -1,0 +1,9 @@
+{
+  "draftItems": {
+    "label": "生成草稿",
+    "help": "AI 生成的实例清单（变量 / Action / widget），取消勾选即否决该实例；确认创建时只落盘勾选项",
+    "elementCreator": "com.qlangtech.tis.plugin.ontology.workshop.ai.WorkshopDraftItemCreatorFactory",
+    "enum": "com.qlangtech.tis.plugin.ontology.workshop.steps.WorkshopAIGeneratePreviewStep.getDraftItems():uncache_true",
+    "viewtype": "tuplelist"
+  }
+}

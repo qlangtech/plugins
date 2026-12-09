@@ -1,8 +1,10 @@
 package com.qlangtech.tis.plugin.ontology.workshop;
 
 import com.alibaba.citrus.turbine.Context;
+import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+import com.alibaba.fastjson.annotation.JSONField;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Sets;
 import com.qlangtech.tis.TIS;
@@ -14,6 +16,9 @@ import com.qlangtech.tis.extension.Describable;
 import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.IStoreSelfManagement;
+import com.qlangtech.tis.extension.MultiStepsSupportHost;
+import com.qlangtech.tis.extension.MultiStepsSupportHostDescriptor;
+import com.qlangtech.tis.extension.OneStepOfMultiSteps;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.lang.PayloadLink;
 import com.qlangtech.tis.manage.common.IAjaxResult;
@@ -27,22 +32,28 @@ import com.qlangtech.tis.plugin.manipulate.ManipulatePluginCacheRegister;
 import com.qlangtech.tis.plugin.ontology.OntologyDomain;
 import com.qlangtech.tis.plugin.ontology.OntologyDomainManipulate;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.ComponentSchemaRegistry;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.ComponentFactory;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.DraftDependencyValidator;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.GenerateRequest;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.GenerationException;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.OntologyContextRetriever;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.PromptBuilder;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.ToolHandler;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.VariableProfileCollector;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.WidgetProfileCollector;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.WorkshopAIGenerator;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.WorkshopDraftRegistry;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.model.DraftArtifact;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.model.GenerationBatch;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.model.GenerationResult;
+import com.qlangtech.tis.plugin.ontology.workshop.ai.model.WorkshopDraftItem;
+import com.qlangtech.tis.plugin.ontology.workshop.steps.WorkshopAIGeneratePreviewStep;
+import com.qlangtech.tis.plugin.ontology.workshop.steps.WorkshopModuleConfigStep;
 import com.qlangtech.tis.plugin.ontology.workshop.enums.SectionParentType;
 import com.qlangtech.tis.plugin.ontology.workshop.exception.WorkshopFormParserException;
 import com.qlangtech.tis.plugin.ontology.workshop.model.AbstractWorkshopSection;
 import com.qlangtech.tis.plugin.ontology.workshop.model.AutoRefreshConfig;
+import com.qlangtech.tis.plugin.ontology.workshop.model.AutoRefreshConfigOff;
 import com.qlangtech.tis.plugin.ontology.workshop.model.ConditionalVisibilityOff;
+import com.qlangtech.tis.plugin.ontology.workshop.model.ModuleAutoRefreshConfig;
+import com.qlangtech.tis.plugin.ontology.workshop.model.ModuleRoutingConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.model.RoutingConfig;
+import com.qlangtech.tis.plugin.ontology.workshop.model.RoutingConfigOff;
 import com.qlangtech.tis.plugin.ontology.workshop.model.SectionChild;
 import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopCptParentId;
 import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopFormParser;
@@ -109,7 +120,8 @@ import static com.qlangtech.tis.plugin.ontology.OntologyDomain.getOntologyDomain
  */
 @SuppressWarnings("all")
 public final class WorkshopModule extends OntologyDomainManipulate implements IManipulateStatus //
-        , IdentityDesc<JSONObject>, IPluginStore.BeforePluginSaved, IPluginStore.AfterPluginSaved {
+        , IdentityDesc<JSONObject>, IPluginStore.BeforePluginSaved, IPluginStore.AfterPluginSaved //
+        , MultiStepsSupportHost {
 
     private static final Logger logger = LoggerFactory.getLogger(WorkshopModule.class);
 
@@ -119,6 +131,56 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
      * 只存计数器、不持有模块实例 —— 失效动作绝不能反过来触发 domain 缓存加载。
      */
     private static final ConcurrentMap<String, Long> WORKSHOP_DATA_GENERATION = new ConcurrentHashMap<>();
+
+    // ==================================================================
+    //  step-22：多步骤宿主（创建向导 = Step1 模块配置 → Step2 AI 提示词 → Step3 预览）
+    // ==================================================================
+
+    /**
+     * 向导步骤实例（最终提交经 {@code Descriptor.visitMultiStepsHost} →
+     * {@code setSteps} 组装；存量 XML 无此字段 —— XStream 读侧容忍缺失）。
+     */
+    private OneStepOfMultiSteps[] _stepsPlugin;
+
+    @Override
+    public void setSteps(OneStepOfMultiSteps[] stepsPlugin) {
+        this._stepsPlugin = Objects.requireNonNull(stepsPlugin, "stepsPlugin can not be null");
+        // visitMultiStepsHost 只组装步骤、不解析宿主自身 @FormField
+        // （MultiStepsHostPluginFormProperties.containProperty=false）—— 宿主字段从这里
+        // 回拷：落盘 XML 形态与存量直读方（module.name 等字段访问）语义都保持不变
+        if (stepsPlugin.length > 0 && stepsPlugin[0] instanceof WorkshopModuleConfigStep step1) {
+            this.name = step1.name;
+            this.description = step1.description;
+            this.stateSavingEnabled = step1.stateSavingEnabled;
+            this.autoRefreshConfig = step1.autoRefreshConfig;
+            this.routingConfig = step1.routingConfig;
+        }
+    }
+
+    /**
+     * {@code MultiStepsHostPluginFormProperties.getInstancePropsJson} 对空步骤直接抛
+     * {@code IllegalStateException} —— 存量实例（XML 里无步骤数据）打开编辑框时由本
+     * getter 现场<b>合成</b> Step1 视图兜底（读侧适配，不落盘、不写回）。合成步骤的
+     * {@code processPreSaved} 为空实现，回填渲染安全。
+     *
+     * <p>⚠️ 前端快照 GET 序列化宿主时本方法返回值会进 JSON —— 用
+     * {@code @JSONField(serialize=false)} 屏蔽（活实例/合成视图都不能进 GET 线格式）。
+     */
+    @Override
+    @JSONField(serialize = false)
+    public OneStepOfMultiSteps[] getMultiStepsSavedItems() {
+        if (this._stepsPlugin != null) {
+            return this._stepsPlugin;
+        }
+        // 存量兼容：从宿主存量字段合成 Step1（仅视图）
+        WorkshopModuleConfigStep step1 = new WorkshopModuleConfigStep();
+        step1.name = this.name;
+        step1.description = this.description;
+        step1.stateSavingEnabled = this.stateSavingEnabled;
+        step1.autoRefreshConfig = this.autoRefreshConfig;
+        step1.routingConfig = this.routingConfig;
+        return new OneStepOfMultiSteps[]{step1};
+    }
 
     // 标识属性
     @FormField(identity = true, ordinal = 0, type = FormFieldType.INPUTTEXT, validate = {Validator.require, Validator.identity})
@@ -135,11 +197,81 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
     @FormField(ordinal = 3, type = FormFieldType.ENUM)
     public Boolean stateSavingEnabled = false;
 
+    /**
+     * 自动刷新配置（多态插件）：{@link AutoRefreshConfig} 启用 / {@link AutoRefreshConfigOff} 不启用，
+     * 开关由 impl 类型承担，不再有 enabled 布尔字段。
+     *
+     * <p>对标 Palantir Foundry Workshop 的 <b>Auto-refresh</b> 应用配置
+     * （镜像文档 {@code foundry/workshop/detail/05-app-config/auto-refresh.md}）：
+     * 让模块内数据随本体数据变化自动更新，全程无需用户手动刷新。开启后，模块内
+     * 被注册关注的 object set 会监听来自 Foundry 任意角落的更新 —— 其他用户执行
+     * Action 造成的本体数据写入、上游数据集成造成的编辑、流式数据源新增的记录 ——
+     * 一旦发生，当前模块的全部数据自动刷新。
+     *
+     * <p>适用的典型场景是对<b>数据新鲜度</b>敏感的应用：实时看板、多人协同的
+     * 运营工作流等。
+     *
+     * <p>两个配置项的语义（均对标 Palantir Settings 面板）：
+     * <ul>
+     *   <li>{@link AutoRefreshConfig#intervalSeconds} —— 「Minimum seconds between
+     *       refresh」：两次刷新之间的<b>最小</b>时间间隔，保证模块不会被高频刷新拖垮；
+     *       它不影响首次刷新延迟。Palantir 当前最频繁档位是 10 秒，本工程未强制下限，
+     *       但配置过小的值同样要考虑服务稳定性。</li>
+     *   <li>{@link AutoRefreshConfig#allowUserControl} —— 「Control auto-refresh
+     *       updates with events」：是否允许终端用户在会话内暂停/恢复自动刷新的生效。
+     *       Palantir 的实现入口是模块事件（Enable/Disable auto-refresh updates），
+     *       典型载体是 Button Group widget 的按钮。</li>
+     * </ul>
+     *
+     * <p>使用注意（对标文档 Limitations）：
+     * <ul>
+     *   <li>被关注的 object set 必须出现在<b>可见的 widget</b> 里才会触发刷新 ——
+     *       藏在收起抽屉里的 object set 只在抽屉打开时刷新；浏览器标签页最小化或
+     *       非当前激活标签时同样暂停，回到前台立即补一次刷新。</li>
+     *   <li>自动刷新会放大数据加载量与相关成本；数据实时性要求不高的应用
+     *       （对本字段选 {@link AutoRefreshConfigOff}）是文档明示的合理选择。</li>
+     *   <li>含用户输入的工作流要当心刷新导致变量/widget 状态被重置；
+     *       搭配 Data Freshness widget 可在 UI 上直接展示数据最近更新时间。</li>
+     * </ul>
+     */
     @FormField(ordinal = 4)
-    public AutoRefreshConfig autoRefreshConfig;
+    public ModuleAutoRefreshConfig autoRefreshConfig;
 
+    /**
+     * 路由配置（多态插件）：{@link RoutingConfig} 启用 / {@link RoutingConfigOff} 不启用，
+     * 开关由 impl 类型承担，不再有 enabled 布尔字段。
+     *
+     * <p>对标 Palantir Foundry Workshop 的 <b>Routing</b> 应用配置
+     * （镜像文档 {@code foundry/workshop/detail/05-app-config/routing.md}）：
+     * 把模块的特定状态/视图写入 URL，让用户通过<b>链接分享</b>把当前看到的视图
+     * 原样带给别人 —— 对方打开链接，模块恢复到分享时刻的状态。
+     *
+     * <p>Palantir 侧路由向 URL 写两类状态：
+     * <ul>
+     *   <li><b>页面状态</b>：开启路由后，当前页面的页面 ID 写入 URL。没有定义
+     *       页面 ID 的页面不写入，这类页面在加载时回落到模块默认页。
+     *       TIS 侧对应「页面按 {@code WorkshopPage#id}（UUID）寻址、routeId 只做
+     *       URL 寻址、默认页恒 pages[0]」的既有约定。</li>
+     *   <li><b>变量状态</b>：配置了「随 URL 更新」行为的模块接口变量，其当前值
+     *       直接写成 URL 查询参数；加载时若查询参数键命中某个变量的外部 ID，
+     *       则<b>无论该变量的 URL 包含行为如何配置</b>，参数值都作为该变量的初值 ——
+     *       这正是链接分享能还原状态的机制。变量级的 URL 包含行为（仅可见时写入 /
+     *       恒写入 / 永不写入）属于<b>变量侧</b>配置，TIS 侧由
+     *       {@code WorkshopVariable#routingConfig}（VariableRoutingConfig 家族）承担，
+     *       不在本字段上。</li>
+     * </ul>
+     *
+     * <p>两点差异说明：
+     * <ul>
+     *   <li>{@link RoutingConfig#urlPattern} 是本工程的扩展配置（自定义 URL 路由
+     *       规则模板），Palantir 原生路由没有它 —— 原生写的是标准模块 URL +
+     *       页面段 + 变量查询参数，没有「模式」概念。</li>
+     *   <li>嵌入模块不继承父模块的路由配置：要用被嵌模块的变量值参与路由，
+     *       需把变量加进子模块的 module interface 并在嵌入配置里显式传入。</li>
+     * </ul>
+     */
     @FormField(ordinal = 5)
-    public RoutingConfig routingConfig;
+    public ModuleRoutingConfig routingConfig;
     // 聚合子实体（使用强类型 List）
     //
     // 这三个集合与 header 都是 transient、且 @FormField 被注释掉：子实体不走模块表单，
@@ -613,6 +745,74 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
 
     }
 
+    /**
+     * step-22：最终提交的草稿落盘（用户在 Step3 预览页确认后才走到这里）。
+     *
+     * <p>时序（BasicManipuldateProcessor.manipuldateProcess final 链）：先
+     * {@code replaceInStore}（宿主 XML 落盘，内部链路触发 {@link #beforeSaved} 补
+     * domain/id/时间戳）→ 再本钩子 —— 草稿落盘失败时宿主 XML 已在，模块存在但内容
+     * 为空，比「草稿产物孤儿化」更可清理。
+     *
+     * <p>存量实例 meta 编辑 / 非 AI 创建流（注册器不存在）→ 只更新模块配置，直接返回。
+     *
+     * <p>勾选否决：skipIds 过滤批产物 → 按<b>选中</b> widget 重建默认页（原页含被否决
+     * widget，且 sectionId/sortOrder 依赖 widget 清单，重建比过滤干净）→ 原签名
+     * {@code ComponentFactory.persist}（page replaceAll + section 差集删除语义自动保持）。
+     */
+    @Override
+    protected void afterManipuldateProcess(IPluginContext pluginContext, Optional<Context> context,
+                                           com.qlangtech.tis.plugin.ds.manipulate.ManipulateItemsProcessor itemsProcessor) {
+        // 1. 宿主是常驻 manipulate 插件：内存缓存注册器维护必须保留
+        super.afterManipuldateProcess(pluginContext, context, itemsProcessor);
+
+        if (this._stepsPlugin == null || this._stepsPlugin.length <= 0) {
+            return; // 存量实例（合成步骤）—— meta 编辑
+        }
+        WorkshopModuleConfigStep step1 //
+                = (WorkshopModuleConfigStep) this._stepsPlugin[OneStepOfMultiSteps.Step.Step1.getStepIndex()];
+        OntologyPluginMeta meta = OntologyPluginMeta.createPluginMeta(itemsProcessor.getPluginMeta());
+        WorkshopDraftRegistry registry = WorkshopDraftRegistry.get(meta.getDomain(), step1.name, false);
+        if (registry == null) {
+            // 非 AI 创建流（如手工创建只填配置直接提交）—— 无草稿可落
+            logger.info("workshop module [{}] saved without draft registry (manual path)", step1.name);
+            return;
+        }
+        DraftArtifact artifact = registry.getArtifact();
+        if (artifact == null) {
+            throw new IllegalStateException("模块 [" + step1.name + "] 的草稿尚未生成完成，"
+                    + "请回「AI 生成」步骤重新执行后再提交");
+        }
+        WorkshopAIGeneratePreviewStep step3 //
+                = (WorkshopAIGeneratePreviewStep) this._stepsPlugin[OneStepOfMultiSteps.Step.Step3.getStepIndex()];
+        List<WorkshopDraftItem> items = (step3.draftItems == null) ? registry.getItems() : step3.draftItems;
+
+        // 依赖完整性（服务端墙；processPreSaved 已校验一道，这里以最终 selected 集合为准再拦）
+        List<String> violations = DraftDependencyValidator.validate(items);
+        if (!violations.isEmpty()) {
+            throw new IllegalStateException("勾选结果未通过依赖校验：" + String.join("；", violations));
+        }
+
+        GenerationBatch filtered = artifact.filterByAccepted(items);
+        Set<String> acceptedWidgetTypes = filtered.widgets().stream()
+                .map((w) -> w.getClass().getName()).collect(Collectors.toSet());
+        com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopPage rebuiltPage //
+                = new ComponentFactory().buildDefaultPage( //
+                filtered.widgets(), artifact.widgetProfiles().values().stream()
+                        .filter((p) -> acceptedWidgetTypes.contains(p.widgetType()))
+                        .collect(Collectors.toList()));
+
+        // ⚠️ manipuldateProcess 运行在保存请求线程，ThreadLocal IPluginContext 就绪
+        //（noSaveStore → 本方法同步调用），ComponentFactory.persist 直接取
+        List<String> persisted = new ComponentFactory().persist(filtered, rebuiltPage,
+                meta.getDomain(), step1.name, pluginContext, null);
+
+        logger.info("workshop module [{}] AI draft persisted: {} identities, artifacts: {}",
+                step1.name, persisted.size(), artifact.describeSummary());
+
+        // 落盘成功后注销草稿注册器（Infer 同款收尾）
+        registry.dispose();
+    }
+
     @Override
     public ManipulateStateSummary manipulateStatusSummary() {
         final StringBuilder summary = new StringBuilder("已经开启Workshop功能");
@@ -623,12 +823,16 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
 
     /**
      * 'ontology/:domainName/workshop/:moduleId'
+     * example：效果： http://localhost:4200/ontology/test/workshop/test/page/bfa98bab-555b-415b-bea3-9556c8caa7a6
+     * 编辑：  http://localhost:4200/ontology/test/workshop/test/edit
      *
      * @return
      */
     @Override
-    public Optional<PayloadLink> manipulateManagerPath() {
-        return Optional.of(new PayloadLink("查看状态", "/ontology/" + this.ontologyDomain + "/workshop/" + this.name));
+    public List<PayloadLink> manipulateManagerPath() {
+        return List.of(
+                new PayloadLink("打开页面", "/ontology/" + this.ontologyDomain + "/workshop/" + this.name)
+                , new PayloadLink("Workshop编辑", "/ontology/" + this.ontologyDomain + "/workshop/" + this.name + "/edit"));
     }
 
     @Override
@@ -647,6 +851,13 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
      */
     @Override
     public String identityValue() {
+        // 向导创建的实例步骤已组装：以 Step1.name 为准（setSteps 已回拷到 this.name，
+        // 这里再兜一层防御 copy 前被调用）；存量实例走 this.name
+        if (this._stepsPlugin != null && this._stepsPlugin.length > 0 //
+                && this._stepsPlugin[0] instanceof WorkshopModuleConfigStep step1 //
+                && StringUtils.isNotEmpty(step1.name)) {
+            return step1.name;
+        }
         if (this.name == null) {
             throw new IllegalStateException("WorkshopModule name can not be null");
         }
@@ -690,9 +901,13 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
      */
     public static final String KEY_PAGES = "pages";
 
-    /** workshop_ai_generate：requirementDesc 长度上限（prompt 原料防滥用） */
+    /**
+     * workshop_ai_generate：requirementDesc 长度上限（prompt 原料防滥用）
+     */
     public static final int AI_GENERATE_REQUIREMENT_MAX_LEN = 2000;
-    /** workshop_ai_generate：SSE 等待上限（分钟）——多轮 LLM 生成的长任务收敛点 */
+    /**
+     * workshop_ai_generate：SSE 等待上限（分钟）——多轮 LLM 生成的长任务收敛点
+     */
     public static final int AI_GENERATE_MAX_WAIT_MINUTES = 30;
     /**
      * 快照里的浮层数组键名
@@ -859,10 +1074,43 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
      * @see com.qlangtech.tis.plugin.ontology.impl.infer.BasicInfterExecuteDesc 参考模式
      */
     @TISExtension
-    public static class DefaultDescriptor extends OntologyDomainManipulate.BasicDesc implements DescriptorUseableShortComment {
+    public static class DefaultDescriptor extends OntologyDomainManipulate.BasicDesc //
+            implements DescriptorUseableShortComment, MultiStepsSupportHostDescriptor<WorkshopModule> {
+
         @Override
         public String getDisplayName() {
             return "Workshop";
+        }
+
+        // ==============================================================
+        //  step-22：多步骤向导（创建 = 配置 → AI 提示词 → 预览确认）
+        // ==============================================================
+
+        @Override
+        public Class<WorkshopModule> getHostClass() {
+            return WorkshopModule.class;
+        }
+
+        @Override
+        public List<OneStepOfMultiSteps.BasicDesc> getStepDescriptionList() {
+            return List.of(new com.qlangtech.tis.plugin.ontology.workshop.steps.WorkshopModuleConfigStep.Desc() //
+                    , new com.qlangtech.tis.plugin.ontology.workshop.steps.WorkshopAIGeneratePromptStep.Desc() //
+                    , new com.qlangtech.tis.plugin.ontology.workshop.steps.WorkshopAIGeneratePreviewStep.Desc());
+        }
+
+        /**
+         * 整个向导期间每次提交都回传的上下文（stepExecContext）；domain 从 plugin
+         * meta 透传给前端，供 Step3 预览组件构造 SSE / 重跑请求的 query 参数。
+         */
+        @Override
+        public void appendExternalProps(JSONObject multiStepsCfg) {
+            try {
+                OntologyPluginMeta meta = OntologyPluginMeta.createPluginMeta();
+                multiStepsCfg.put(OntologyDomain.NAME_ONTOLOGY_DOMAIN, meta.getDomain());
+            } catch (Exception e) {
+                // meta 缺失（如纯读路径）不阻断 descriptor 渲染
+                logger.debug("appendExternalProps skip: {}", e.getMessage());
+            }
         }
 
         @Override
@@ -2466,7 +2714,7 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
             // 2. LLM Provider 选取：请求参数 llmProvider → load；缺省 → loadAll 后取第一个
             //    isAvailable() 的；无可用 → 明确错误
             final LLMProvider provider;
-            if (TEST_GENERATOR_HOOK.get() != null) {
+            if (WorkshopAIGenerator.TEST_GENERATOR_HOOK.get() != null) {
                 // 测试钩子场景：打桩 generator 自带 provider mock，跳过真实选取
                 provider = null;
             } else if (StringUtils.isNotEmpty(llmProviderIdentity)) {
@@ -2489,7 +2737,7 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
             java.util.concurrent.atomic.AtomicReference<GenerationException> failure //
                     = new java.util.concurrent.atomic.AtomicReference<>();
 
-            WorkshopAIGenerator generator = newAIWorkshopGenerator(provider);
+            WorkshopAIGenerator generator = WorkshopAIGenerator.newAIWorkshopGenerator(provider);
             GenerateRequest request = new GenerateRequest(ontologyDomainId, moduleName,
                     requirementDesc, llmProviderIdentity);
 
@@ -2560,34 +2808,10 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
         }
 
         /**
-         * 真实装配（生产口径：真实 GraphRAG 单例 + 真实 collector + 指定 provider）。
-         * protected 是有意的：单测（TestWorkshopAIGenerateEndpoint）按
-         * {@code createModuleService} 同款思路覆盖注入打桩 generator。
+         * 仅供同包测试注入打桩 generator（null = 恢复真实装配）
          */
-        protected WorkshopAIGenerator newAIWorkshopGenerator(LLMProvider provider) {
-            WorkshopAIGenerator testHook = TEST_GENERATOR_HOOK.get();
-            if (testHook != null) {
-                return testHook;
-            }
-            PromptBuilder promptBuilder = new PromptBuilder(
-                    new OntologyContextRetriever(
-                            com.qlangtech.tis.plugin.ontology.graphrag.DefaultGraphRAGService.getInstance()),
-                    new WidgetProfileCollector(), new VariableProfileCollector());
-            ComponentSchemaRegistry registry = new ComponentSchemaRegistry();
-            return new WorkshopAIGenerator(provider, promptBuilder,
-                    new ToolHandler(registry), registry);
-        }
-
-        /**
-         * 测试钩子：嵌套 Descriptor 的泛型断言（外层类固定为 WorkshopModule）使测试
-         * 无法子类化本类，打桩 generator 以 ThreadLocal 钩子注入（try/finally 清理，
-         * 不泄漏到生产路径——生产路径 TEST_GENERATOR_HOOK 恒为 null 走真实装配）。
-         */
-        static final ThreadLocal<WorkshopAIGenerator> TEST_GENERATOR_HOOK = new ThreadLocal<>();
-
-        /** 仅供同包测试注入打桩 generator（null = 恢复真实装配） */
         static void setTestGeneratorHook(WorkshopAIGenerator generator) {
-            TEST_GENERATOR_HOOK.set(generator);
+            WorkshopAIGenerator.TEST_GENERATOR_HOOK.set(generator);
         }
 
         private void doVariableDelete(IControlMsgHandler msgHandler,

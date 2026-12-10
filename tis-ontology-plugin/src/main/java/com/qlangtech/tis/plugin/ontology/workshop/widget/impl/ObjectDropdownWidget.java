@@ -45,9 +45,9 @@ public class ObjectDropdownWidget extends WorkshopWidget {
 
         public DescriptorImpl() {
             super();
-            // 数据源只列「对象集合定义」的变量（取数需要可查询的 schema）；
+            // 数据源 = 「可查询的」行集变量：对象集合定义 + 对象集分组（GROUP BY 行集，取数同为明细语义）；
             // 写回载体（selectedObjectVar）反过来必须是任意 OBJECT_SET —— 外部写入型正是它的典型用法。
-            this.registerSelectOptions(KEY_OBJECT_SET_VAR, WidgetOptionHelper.getObjectSetSourceVariableOptions());
+            this.registerSelectOptions(KEY_OBJECT_SET_VAR, WidgetOptionHelper.getTableSourceVariableOptions());
             this.registerSelectOptions(KEY_SELECTED_OBJECT_VAR, WidgetOptionHelper.getObjectSetVariableOptions());
         }
 

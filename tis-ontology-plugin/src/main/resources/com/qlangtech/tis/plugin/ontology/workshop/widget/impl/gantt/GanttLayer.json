@@ -1,0 +1,41 @@
+{
+  "title": {
+    "label": "图层标题",
+    "help": "仅供构建者在多图层配置中识别用（图例条上也显示它）；同时是过滤条件按层上送的配对键",
+    "placeholder": "如：航班动态"
+  },
+  "dataSourceVar": {
+    "label": "数据来源",
+    "help": "本图层任务数据的对象集变量；切换后本层各属性字段的已选值会被重置，需重新选择",
+    "placeholder": "请选择对象集变量"
+  },
+  "labelProp": {
+    "label": "任务标签属性",
+    "help": "任务条上 / 行头显示的名称属性（选项随「数据来源」联动）",
+    "placeholder": "请选择标签属性"
+  },
+  "eventType": {
+    "label": "事件类型",
+    "help": "区间事件（开始+结束时间，可配无结束时间的处理方式）/ 时刻事件（单时间属性）",
+    "dftVal": "Time Range"
+  },
+  "groupByProperty": {
+    "label": "行分组属性",
+    "help": "取值相同的任务归到同一行组，行头显示组值；留空则不分组",
+    "placeholder": "请选择分组属性（可选）"
+  },
+  "eventColor": {
+    "label": "事件颜色",
+    "help": "选 Default 则按图层顺序取调色板自动配色，选 Static 可指定本层统一颜色",
+    "dftVal": "Default"
+  },
+  "hoverProperties": {
+    "label": "悬浮属性",
+    "help": "鼠标悬浮任务条时逐行展示的属性（选项随「数据来源」联动）；留空只显示标签与时间"
+  },
+  "selectionVar": {
+    "label": "选中写回变量",
+    "help": "点击任务条后把该任务对象整行写入此变量，供下游 widget 消费；留空不启用",
+    "placeholder": "请选择对象集变量（可选）"
+  }
+}

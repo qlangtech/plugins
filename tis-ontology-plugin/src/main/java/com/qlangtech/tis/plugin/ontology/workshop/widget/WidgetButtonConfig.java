@@ -23,10 +23,12 @@ import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.IEndTypeGetter;
 import com.qlangtech.tis.plugin.IPluginStore;
+import com.qlangtech.tis.plugin.MultiDescribleElementLiteria;
 import com.qlangtech.tis.plugin.MultiDescribleElementSetSelector;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.workshop.model.ConditionalVisibilityConfig;
 import com.qlangtech.tis.plugin.utils.InputColor;
 
@@ -53,7 +55,7 @@ import java.util.List;
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/9/19
  */
-public class WidgetButtonConfig implements Describable<WidgetButtonConfig>, Serializable, IPluginStore.MultiDescribleElement {
+public class WidgetButtonConfig implements Describable<WidgetButtonConfig>, Serializable, IPluginStore.MultiDescribleElement, MultiDescribleElementLiteria {
 
     private static final long serialVersionUID = 1L;
 
@@ -87,13 +89,13 @@ public class WidgetButtonConfig implements Describable<WidgetButtonConfig>, Seri
     /**
      * 图标（Ant Design 图标名），文案左侧
      */
-    @FormField(ordinal = 4,type = FormFieldType.ENUM)
+    @FormField(ordinal = 4, type = FormFieldType.ENUM)
     public IEndTypeGetter.EndType leftIcon;
 
     /**
      * 图标（Ant Design 图标名），文案右侧
      */
-    @FormField(ordinal = 5,type = FormFieldType.ENUM)
+    @FormField(ordinal = 5, type = FormFieldType.ENUM)
     public IEndTypeGetter.EndType rightIcon;
 
     /**
@@ -114,6 +116,11 @@ public class WidgetButtonConfig implements Describable<WidgetButtonConfig>, Seri
     @Override
     public String identityValue() {
         return this.text;
+    }
+
+    @Override
+    public List<UDFDesc> getLiteria() {
+        return onClick.getLiteria();
     }
 
     /**
@@ -175,7 +182,7 @@ public class WidgetButtonConfig implements Describable<WidgetButtonConfig>, Seri
 
         @Override
         public List<ColConfig> colsConfig() {
-            return Lists.newArrayList(new ColConfig("text", 14).setClickable(), new ColConfig("type", 10));
+            return Lists.newArrayList(new ColConfig("text", 24).setClickable(), ColConfig.literiaDescCol());
         }
 
         @Override

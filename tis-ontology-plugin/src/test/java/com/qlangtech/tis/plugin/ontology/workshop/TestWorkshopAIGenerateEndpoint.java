@@ -48,7 +48,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * step-20: workshop_ai_generate 端点（WorkshopModule.DefaultDescriptor.httpProcess）
+ * step-20: workshop_ai_generate 端点（WorkshopModuleWithInfer.DefaultDescriptor.httpProcess）
  * 打桩单测。
  *
  * <p>验证面（SSE 写出与生成主循环本身已由各自测试覆盖，这里聚焦端点编排）：
@@ -64,7 +64,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>打桩方式：generator 由 {@code createModuleService} 同款的可覆盖注入思路——
  * 端点方法 {@code doWorkshopAIGenerate} 内 new 真实 generator（真实装配），
- * 单测通过子类化 {@link WorkshopModule.DefaultDescriptor} 覆盖
+ * 单测通过子类化 {@link WorkshopModuleWithInfer.DefaultDescriptor} 覆盖
  * {@code newAIWorkshopGenerator}（protected）注入打桩 generator 与打桩 SSE writer。
  *
  * @author 百岁 (baisui@qlangtech.com)
@@ -126,13 +126,13 @@ public class TestWorkshopAIGenerateEndpoint {
         return new GenerationBatch(List.of(variable), List.of(widget), List.of());
     }
 
-    private WorkshopModule.DefaultDescriptor newDefaultDescriptor() {
+    private WorkshopModuleWithInfer.DefaultDescriptor newDefaultDescriptor() {
         // 真实 DefaultDescriptor（@TISExtension 注册口径），generator 由测试注入
-        return new WorkshopModule.DefaultDescriptor();
+        return new WorkshopModuleWithInfer.DefaultDescriptor();
     }
 
     private void doGenerate(String ontologyDomainId, String moduleName, String requirementDesc) throws Exception {
-        WorkshopModule.DefaultDescriptor desc = newDefaultDescriptor();
+        WorkshopModuleWithInfer.DefaultDescriptor desc = newDefaultDescriptor();
         WorkshopAIGenerator stubGenerator = newStubGenerator();
 
         IControlMsgHandler msgHandler = Mockito.mock(IControlMsgHandler.class);
@@ -147,11 +147,11 @@ public class TestWorkshopAIGenerateEndpoint {
                 .thenReturn(new SSEEventWriter(this.sseSink));
         // 通过测试钩子注入打桩 generator（真实 Descriptor 不被子类化——嵌套 Descriptor
         // 泛型断言要求外层类固定，见 StubWorkshopModuleDescriptor 的失败教训）
-        WorkshopModule.DefaultDescriptor.setTestGeneratorHook(stubGenerator);
+        WorkshopModuleWithInfer.DefaultDescriptor.setTestGeneratorHook(stubGenerator);
         try {
             desc.httpProcess(msgHandler, pluginContext, new DefaultContext());
         } finally {
-            WorkshopModule.DefaultDescriptor.setTestGeneratorHook(null);
+            WorkshopModuleWithInfer.DefaultDescriptor.setTestGeneratorHook(null);
         }
     }
 
@@ -216,7 +216,7 @@ public class TestWorkshopAIGenerateEndpoint {
 
     @Test
     public void testOverlongRequirementRejected() throws Exception {
-        doGenerate(DOMAIN, MODULE, "长".repeat(WorkshopModule.AI_GENERATE_REQUIREMENT_MAX_LEN + 1));
+        doGenerate(DOMAIN, MODULE, "长".repeat(WorkshopModuleWithInfer.AI_GENERATE_REQUIREMENT_MAX_LEN + 1));
         Assert.assertEquals(0, parsedEvents().size());
     }
 
@@ -274,16 +274,24 @@ public class TestWorkshopAIGenerateEndpoint {
 
     // ──────────────────── 4. descriptor 注册可达性 ────────────────────
 
+    /**
+     * 搁置语义：普通 WorkshopModule 的 Desc 注册（前端「技能」菜单入口），WithInfer 的
+     * Desc 已摘 @TISExtension —— 注册表里<b>不得</b>出现，否则菜单会同时出现 AI 向导项。
+     */
     @Test
     public void testDescriptorRoutable() {
-        // @TISExtension 忘标 = 全链静默失效（memory 钉过）：descriptor 必须能被路由到
         com.qlangtech.tis.TIS tis = com.qlangtech.tis.TIS.get();
-        WorkshopModule.DefaultDescriptor desc //
-                = (WorkshopModule.DefaultDescriptor) tis.getDescriptor(WorkshopModule.class);
-        Assert.assertNotNull("WorkshopModule.DefaultDescriptor 必须被 sezpoz 扫到（@TISExtension）", desc);
-        // 子类覆盖注入打桩 generator 后 httpProcess 可路由（switch 分派到 workshop_ai_generate）
-        Assert.assertTrue("StubDescriptor 应是 DefaultDescriptor 子类",
-                desc.getClass().isAssignableFrom(WorkshopModule.DefaultDescriptor.class));
+        com.qlangtech.tis.extension.Descriptor<WorkshopModule> plainDesc //
+                = tis.getDescriptor(WorkshopModule.class);
+        Assert.assertNotNull("普通 WorkshopModule.DefaultDescriptor 必须被 sezpoz 扫到（@TISExtension）", plainDesc);
+        Assert.assertFalse("AI 向导已搁置：WithInfer 的 Desc 不得注册（@TISExtension 已摘）",
+                plainDesc.getClass().getName().equals(
+                        WorkshopModuleWithInfer.DefaultDescriptor.class.getName()));
+        // WithInfer Desc 未注册但仍可实例化（将来重启用 = 注解加回）
+        WorkshopModuleWithInfer.DefaultDescriptor inferDesc = new WorkshopModuleWithInfer.DefaultDescriptor();
+        Assert.assertNotNull(inferDesc);
+        Assert.assertTrue("WithInfer Desc 应是普通 Desc 子类（httpProcess 透传）",
+                inferDesc instanceof com.qlangtech.tis.plugin.ontology.workshop.WorkshopModule.DefaultDescriptor);
     }
 }
 

@@ -1,0 +1,8 @@
+{
+  "targetTables": {
+    "label": "导入表",
+    "viewtype": "idlist",
+    "enum": "com.qlangtech.tis.plugin.ontology.ImportToOntologyStep2SelectTables.availableTables():uncache_true",
+    "help": "从所选数据库中选择需要导入为本体对象的表，灰显项已存在于当前本体域，将被跳过"
+  }
+}

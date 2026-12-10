@@ -58,7 +58,7 @@
 | `EmailNotifyChannel`（邮件） | 邮件通知 | `emailAddress` 邮箱地址（如 `user@example.com`） | 非空 + Email 格式 |
 | `SmsNotifyChannel`（短信） | 短信通知 | `phoneNumber` 手机号码（如 `13800138000`） | 非空 + 手机号格式 |
 | `WebhookNotifyChannel`（Webhook） | Webhook 回调 | `webhookUrl` Webhook URL | 非空 + URL 格式 |
-| `ImNotifyChannel`（即时消息） | 即时消息（如钉钉、企业微信） | `imTarget` 用户 ID 或群组 ID | 非空（各 IM 平台 ID 规则不统一，无格式校验） |
+| `ImNotifyChannel`（即时消息） | 即时消息（如钉钉、企业微信），复用已配置的告警渠道 | `channel` 已配置告警渠道（单选，候选仅 IM 类渠道） | 非空 |
 
 ## priority
 

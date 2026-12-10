@@ -18,6 +18,7 @@
 
 package com.qlangtech.tis.plugin.ontology.impl.objtype;
 
+import com.alibaba.citrus.turbine.Context;
 import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtension;
@@ -25,6 +26,7 @@ import com.qlangtech.tis.extension.util.PluginExtraProps;
 import com.qlangtech.tis.ibatis.RowMap;
 import com.qlangtech.tis.manage.common.OptionWithEndType;
 import com.qlangtech.tis.plugin.IEndTypeGetter;
+import com.qlangtech.tis.plugin.IPluginStore;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
@@ -54,6 +56,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -64,7 +67,7 @@ import static com.qlangtech.tis.manage.common.Option.KEY_FIELD_ENUM_FRESH;
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/5/8
  */
-public class DataSourceBinding extends ObjectTypeBinding {
+public class DataSourceBinding extends ObjectTypeBinding implements IPluginStore.BeforePluginSaved {
 
     private static final String KEY_DISPLAY_NAME = "DataSource Bound";
 
@@ -157,6 +160,16 @@ public class DataSourceBinding extends ObjectTypeBinding {
                     throw new RuntimeException(e);
                 }
             });
+        }
+    }
+
+    @Override
+    public void beforeSaved(IPluginContext pluginContext, Optional<Context> context) {
+        if (StringUtils.isEmpty(this.physicalTableName)) {
+            throw new IllegalStateException("param physicalTableName can not be empty");
+        }
+        if (StringUtils.isEmpty(this.dbName)) {
+            throw new IllegalStateException("param dbName can not be empty");
         }
     }
 

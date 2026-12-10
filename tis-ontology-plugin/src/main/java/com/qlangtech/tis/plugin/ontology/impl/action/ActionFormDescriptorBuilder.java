@@ -58,9 +58,12 @@ import java.util.stream.Collectors;
  *
  * <p>三个使用场景（同一套「参数池 → 字段元数据 → groovy 源码 + 注入 extra-props」推导）：
  * <ol>
- *   <li><b>预览</b>{@link #build}：内存编译不落盘，结果按内容哈希缓存，同结构重复请求 O(1)；</li>
+ *   <li><b>预览</b>{@link #build}：内存编译不落盘，结果按内容哈希缓存，同结构重复请求 O(1)。
+ *       只服务「参数池尚未落盘」的 live 编辑链路（resolveActionForm / executeActionInPreview）；</li>
  *   <li><b>保存</b>{@link #writeToDisk}：把 groovy 源码与描述 JSON 写到 {@code form/}；</li>
- *   <li><b>执行</b>{@link #loadFromDisk}：读两个文件编译 + 注入，不再解析 ActionParameters。</li>
+ *   <li><b>执行/回放</b>{@link #loadFromDisk} / {@link #loadDescriptorFromDisk}：读两个文件编译 +
+ *       注入，不再解析 ActionParameters。落盘态链路（resolveRuntimeForm / getActionRelevant /
+ *       executeAction）统一走此入口，编译结果按内容哈希缓存。</li>
  * </ol>
  *
  * @author 百岁 (baisui@qlangtech.com)
@@ -89,6 +92,17 @@ public final class ActionFormDescriptorBuilder {
      * 预览结果的 content-hash 缓存：只有参数「结构」变化时才重新编译。
      */
     private static final Cache<String, DescriptorsMeta> PREVIEW_CACHE = CacheBuilder.newBuilder()
+            .maximumSize(256)
+            .expireAfterAccess(30, TimeUnit.MINUTES)
+            .build();
+
+    /**
+     * 磁盘产物（{@code form/<actionName>.groovy|.json}）编译结果的 content-hash 缓存，
+     * {@link #loadDescriptorFromDisk} 与 {@link DynamicActionFormDescriptorResolver} 兜底还原共用：
+     * key = groovy 源码 + 描述 JSON 的 SHA-256，文件内容变化哈希即变、缓存自动失效。
+     * （原 resolver 本地缓存收敛至此，同一份产物全进程只编译一次。）
+     */
+    private static final Cache<String, Descriptor> DISK_DESCRIPTOR_CACHE = CacheBuilder.newBuilder()
             .maximumSize(256)
             .expireAfterAccess(30, TimeUnit.MINUTES)
             .build();
@@ -154,20 +168,52 @@ public final class ActionFormDescriptorBuilder {
      * 执行入口：读回落盘的 groovy + json，编译并注入 extra-props，返回 Descriptor 序列化结果。
      */
     public static DescriptorsMeta loadFromDisk(String domain, String actionName) throws Exception {
+        return serialize(loadDescriptorFromDisk(domain, actionName));
+    }
+
+    /**
+     * 执行入口：读回落盘的 groovy + json，编译并注入 extra-props，返回运行时 Descriptor。
+     *
+     * <p>编译结果按内容哈希缓存（{@link #DISK_DESCRIPTOR_CACHE}）：每次调用仍重读文件算哈希
+     * （文件只有几 KB，代价可忽略），但只有产物内容变化才会重新编译。
+     *
+     * <p>产物缺失（如落盘机制上线前保存的存量 Action）直接抛错，不做现场推导兜底 ——
+     * 强一致：落盘产物是执行期的稳定渲染源，回退重推导会让 render 与 execute 语义漂移；
+     * 提示重新保存 Action 以生成表单产物。
+     */
+    public static Descriptor<?> loadDescriptorFromDisk(String domain, String actionName) throws Exception {
         java.io.File formDir = Ontology.OntologyEnum.Action.storeKeyGetter
                 .getAssistRootDir(domain, Optional.of(KEY_FORM_SUB_DIR));
         Path groovyPath = new java.io.File(formDir, actionName + ".groovy").toPath();
         Path jsonPath = new java.io.File(formDir, actionName + ".json").toPath();
         if (!Files.exists(groovyPath)) {
-            throw new IllegalStateException("groovy source not found:" + groovyPath);
+            throw new IllegalStateException("groovy source not found:" + groovyPath
+                    + "，请重新保存该 Action 以生成表单产物");
         }
         String groovySource = Files.readString(groovyPath, StandardCharsets.UTF_8);
         String extraPropsJson = Files.exists(jsonPath)
                 ? Files.readString(jsonPath, StandardCharsets.UTF_8) : "{}";
 
-        Descriptor<?> descriptor = compileDescriptor(GroovyClassRef.of(domain, actionName), groovySource);
+        GroovyClassRef classRef = GroovyClassRef.of(domain, actionName);
+        return compileCached(classRef.pkg() + "." + classRef.className(), groovySource, extraPropsJson);
+    }
+
+    /**
+     * 编译 + 注入，按 groovy 源码 + 描述 JSON 的内容哈希缓存（{@link #DISK_DESCRIPTOR_CACHE}）。
+     * 磁盘读回（{@link #loadDescriptorFromDisk}）与 resolver 兜底还原共用同一缓存槽位，
+     * 同一份产物全进程只编译一次。
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static Descriptor<?> compileCached(String impl, String groovySource, String extraPropsJson) {
+        String hash = sha256(groovySource + '\n' + extraPropsJson);
+        Descriptor cached = DISK_DESCRIPTOR_CACHE.getIfPresent(hash);
+        if (cached != null) {
+            return cached;
+        }
+        Descriptor<?> descriptor = GroovyFormDescriptorCompiler.compile(impl, groovySource);
         injectExtraProps(descriptor, extraPropsJson);
-        return serialize(descriptor);
+        DISK_DESCRIPTOR_CACHE.put(hash, descriptor);
+        return descriptor;
     }
 
     // ---------------------------------------------------------------------
@@ -405,7 +451,7 @@ public final class ActionFormDescriptorBuilder {
         return sha256(src + '\n' + json);
     }
 
-    private static String sha256(String input) {
+    static String sha256(String input) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));

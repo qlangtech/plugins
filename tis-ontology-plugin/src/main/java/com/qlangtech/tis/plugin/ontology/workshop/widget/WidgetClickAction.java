@@ -20,6 +20,7 @@ package com.qlangtech.tis.plugin.ontology.workshop.widget;
 import com.qlangtech.tis.extension.Describable;
 import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.DescriptorUseableShortComment;
+import com.qlangtech.tis.plugin.datax.transformer.PluginLiteria;
 
 import java.io.Serializable;
 
@@ -52,7 +53,7 @@ import java.io.Serializable;
  * @date 2026/9/19
  * @see WidgetButtonConfig#onClick
  */
-public abstract class WidgetClickAction implements Describable<WidgetClickAction>, Serializable {
+public abstract class WidgetClickAction implements Describable<WidgetClickAction>, Serializable, PluginLiteria {
 
     private static final long serialVersionUID = 1L;
 

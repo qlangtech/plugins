@@ -21,6 +21,7 @@ package com.qlangtech.tis.plugin.ontology.impl.action;
 import com.alibaba.citrus.turbine.Context;
 import com.qlangtech.tis.extension.OneStepOfMultiSteps;
 import com.qlangtech.tis.extension.TISExtension;
+import com.qlangtech.tis.plugin.IdentityName;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
@@ -39,10 +40,15 @@ import java.util.Optional;
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/9/6
  */
-public class ActionMetadata extends OneStepOfMultiSteps {
+public class ActionMetadata extends OneStepOfMultiSteps implements IdentityName {
 
-    @FormField(ordinal = 0, validate = {Validator.require, Validator.identity})
+    @FormField(identity = true, ordinal = 0, validate = {Validator.require, Validator.identity})
     public String name;
+
+    @Override
+    public String identityValue() {
+        return this.name;
+    }
 
     @FormField(ordinal = 1, validate = {Validator.require})
     public String displayName;

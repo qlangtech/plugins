@@ -23,6 +23,7 @@ import com.google.common.collect.Lists;
 import com.qlangtech.tis.ibatis.RowMap;
 import com.qlangtech.tis.extension.Describable;
 import com.qlangtech.tis.extension.TISExtension;
+import com.qlangtech.tis.extension.util.PluginExtraProps;
 import com.qlangtech.tis.manage.common.Option;
 import com.qlangtech.tis.manage.common.OptionWithEndType;
 import com.qlangtech.tis.plugin.IEndTypeGetter;
@@ -48,6 +49,7 @@ import com.qlangtech.tis.plugin.ontology.impl.action.rule.OntologyActionRule;
 import com.qlangtech.tis.plugin.ontology.impl.action.rule.RuleGroup;
 import com.qlangtech.tis.plugin.ontology.impl.action.rule.RuleType;
 import com.qlangtech.tis.plugin.ontology.impl.linker.Cardinality;
+import com.qlangtech.tis.plugin.ontology.impl.linker.DefaultOntologyLinker;
 import com.qlangtech.tis.plugin.ontology.impl.linker.JoinReference;
 import com.qlangtech.tis.plugin.ontology.impl.linker.LinkResources;
 import com.qlangtech.tis.plugin.ontology.impl.linker.RelationshipType;
@@ -91,7 +93,17 @@ import java.util.stream.Collectors;
  */
 public class LinkActionType extends ActionType {
 
-    @FormField(ordinal = 0, type = FormFieldType.ENUM, validate = {Validator.require})
+    /**
+     * Action 级字段名：链接类型引用（SELECTABLE，候选=当前域 Linker 列表）。
+     */
+    public static final String KEY_LINK_TYPE_REFERENCE = "linkTypeReference";
+    /**
+     * valueChangePipe 落点：{@code linkRule}（type-13 元素）行内子字段，点号穿透；toField 须字典序。
+     */
+    public static final String KEY_PIPE_SOURCE_RID_PARAM = "linkRule.sourceObjectRidParam";
+    public static final String KEY_PIPE_TARGET_RID_PARAM = "linkRule.targetObjectRidParam";
+
+    @FormField(ordinal = 0, type = FormFieldType.SELECTABLE, validate = {Validator.require})
     public String linkTypeReference;
 
     @FormField(ordinal = 1, validate = {Validator.require})
@@ -102,7 +114,7 @@ public class LinkActionType extends ActionType {
      */
     @Override
     public List<UDFDesc> getLiteria() {
-        List<UDFDesc> desc = Lists.newArrayList(new UDFDesc("linkTypeReference", this.linkTypeReference));
+        List<UDFDesc> desc = Lists.newArrayList(new UDFDesc(KEY_LINK_TYPE_REFERENCE, this.linkTypeReference));
         if (this.linkRule != null) {
             desc.addAll(this.linkRule.getLiteria());
         }
@@ -125,20 +137,21 @@ public class LinkActionType extends ActionType {
     public void executeActionRule(Describable<?> plugin, boolean deleteConfirmed) {
         OntologyPluginMeta meta = OntologyPluginMeta.createPluginMeta();
         OntologyActionRule rule = requireRule();
-        rule.accept(new AdapterRuleVisitor(true){
+        // 前置准备（链接定义 + 运行时表单值）留在 accept 之外，两种规则共用同一份；
+        // 规则类型分派走 visitor 双分发，与 ObjectActionType 同构
+        LinkDefinition definition = loadDefinition(meta.getDomain(), rule);
+        Map<String, Object> values = ObjectActionType.getPluginPropertyVals(plugin);
+        rule.accept(new AdapterRuleVisitor(true) {
             @Override
             public void visit(DeleteLinkRule rule) {
-
+                LinkActionExecutor.executeDelete(definition, rule, values);
             }
 
             @Override
             public void visit(CreateLinkRule rule) {
-
+                LinkActionExecutor.executeCreate(definition, rule, values);
             }
         });
-        LinkDefinition definition = loadDefinition(meta.getDomain(), rule);
-        Map<String, Object> values = ObjectActionType.getPluginPropertyVals(plugin);
-        LinkActionExecutor.execute(definition, rule, values);
     }
 
     public LinkDefinition loadDefinition(String domain, OntologyActionRule rule) {
@@ -430,15 +443,16 @@ public class LinkActionType extends ActionType {
         OntologyPluginMeta meta = OntologyPluginMeta.createPluginMeta(pluginContext.getContext());
         List<OptionWithEndType> opts = Lists.newArrayList();
         for (OntologyLinker linker : Ontology.loadAllLinkers(meta.getDomain())) {
-            try {
-                String linkTypeId = linker.identityValue();
-                OptionWithEndType opt = new OptionWithEndType(linkTypeId, linkTypeId, IEndTypeGetter.EndType.Link);
-                opt.setDescription(describeLinker(meta.getDomain(), linker));
-                opts.add(opt);
-            } catch (Exception e) {
-                // 该 linker 的 steps 不完整，identityValue / getLinkResourcesStep 都会抛；
-                // 引用了它也无法执行，故不出现在下拉里
-            }
+            //try {
+            String linkTypeId = linker.identityValue();
+            OptionWithEndType opt = new OptionWithEndType(linkTypeId, linkTypeId, IEndTypeGetter.EndType.Link);
+            opt.setDescription(describeLinker(meta.getDomain(), linker));
+            opts.add(opt);
+            //} catch (Exception e) {
+            // 不要吃掉异常！
+            // 该 linker 的 steps 不完整，identityValue / getLinkResourcesStep 都会抛；
+            // 引用了它也无法执行，故不出现在下拉里
+            //}
         }
         return opts;
     }
@@ -476,10 +490,10 @@ public class LinkActionType extends ActionType {
      * {@code sourceField}/{@code targetField} 是该行上参与链接值的列。二者可能不同
      * （例如 JoinTableDataset 允许用非主键的唯一列做连接）。
      *
-     * @param join             FK 类型为 null，其余为连接表
-     * @param joinSourceField  连接表上存源端值的列
-     * @param joinTargetField  连接表上存目标端值的列
-     * @param cardinality      仅 FK 类型有
+     * @param join            FK 类型为 null，其余为连接表
+     * @param joinSourceField 连接表上存源端值的列
+     * @param joinTargetField 连接表上存目标端值的列
+     * @param cardinality     仅 FK 类型有
      */
     public record LinkDefinition(RelationshipType relationshipType,
                                  TableRef source, String sourceField,
@@ -497,9 +511,11 @@ public class LinkActionType extends ActionType {
             Objects.requireNonNull(resources, "link resources can not be null");
             RelationshipType relationshipType = resolveRelationshipType(resources);
             return switch (relationshipType) {
-                case ObjectTypeForeignKeys -> resolveForeignKeys(domain, (RelationshipTypeObjectTypeForeignKeys) resources);
+                case ObjectTypeForeignKeys ->
+                        resolveForeignKeys(domain, (RelationshipTypeObjectTypeForeignKeys) resources);
                 case JoinTableDataset -> resolveJoinTableDataset(domain, (RelationshipTypeJoinTableDataset) resources);
-                case BackingObjectType -> resolveBackingObjectType(domain, (RelationshipTypeBackingObjectType) resources);
+                case BackingObjectType ->
+                        resolveBackingObjectType(domain, (RelationshipTypeBackingObjectType) resources);
             };
         }
 
@@ -607,28 +623,31 @@ public class LinkActionType extends ActionType {
             // 选中链接类型后，两个 RID 参数名的候选分别来自链接两端对象类型的属性：
             // 两端通常不是同一个对象类型，所以不能广播 render，必须逐字段渲染。
             // toField 数组必须字典序：Descriptor#getValueChangeFromFieldKeys 用 Arrays.binarySearch 查找。
-            this.valueChangePipe("linkTypeReference",
-                            "linkRule.sourceObjectRidParam", "linkRule.targetObjectRidParam")
-                    .render("linkRule.sourceObjectRidParam", (meta, params) ->
+            this.valueChangePipe(KEY_LINK_TYPE_REFERENCE, KEY_PIPE_SOURCE_RID_PARAM, KEY_PIPE_TARGET_RID_PARAM)
+                    .render(KEY_PIPE_SOURCE_RID_PARAM, (meta, params) ->
                             colOptsOf(meta, params, LinkDefinition::source))
-                    .render("linkRule.targetObjectRidParam", (meta, params) ->
+                    .render(KEY_PIPE_TARGET_RID_PARAM, (meta, params) ->
                             colOptsOf(meta, params, LinkDefinition::target));
+
+            // linkTypeReference SELECTABLE 字段：下拉候选与「新增链接类型」creator 均惰性构建，
+            // descriptor 构造期（单测直接 new、插件扫描期）零重逻辑，表单元数据下发时才触发求值。
+            // creator 的「配置」hyperlink 跳到当前本体域的新增链接类型向导（含 Linker 的 CandidatePlugin），
+            // 与 valueType / sharedPropRef / objectType 三个现网注册同构
+            this.registerSelectOptions(KEY_LINK_TYPE_REFERENCE, PluginExtraProps.FieldRefConfig.lazy(
+                    () -> Ontology.createOntologyEntryCreator(Ontology.OntologyEnum.Linker //
+                            , DefaultOntologyLinker.DefaultDesc.KEY_DISPLAY_NAME_LINK_TYPE),
+                    LinkActionType::getLinkTypeOpts));
         }
 
         private static List<? extends IdentityName> colOptsOf(UploadPluginMeta meta, IParamGetter params,
                                                               Function<LinkDefinition, TableRef> end) {
-            String linkType = params.getString("linkTypeReference");
+            String linkType = params.getString(KEY_LINK_TYPE_REFERENCE);
             if (StringUtils.isEmpty(linkType)) {
                 return List.of();
             }
-            try {
-                LinkDefinition definition = loadDefinitionByLinkType(
-                        OntologyPluginMeta.createPluginMeta(meta).getDomain(), linkType);
-                return end.apply(definition).ontologyObjectType().getColOpts();
-            } catch (RuntimeException e) {
-                // 同上：渲染期解析失败只丢这一组候选，避免整张表单打不开
-                return List.of();
-            }
+            LinkDefinition definition = loadDefinitionByLinkType(
+                    OntologyPluginMeta.createPluginMeta(meta).getDomain(), linkType);
+            return end.apply(definition).ontologyObjectType().getColOpts();
         }
 
         @Override

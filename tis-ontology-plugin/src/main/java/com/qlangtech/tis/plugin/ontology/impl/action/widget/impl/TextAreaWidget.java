@@ -102,10 +102,9 @@ public class TextAreaWidget extends UserInputWidgetType {
         if (StringUtils.isNotEmpty(placeholder)) {
             fieldJson.put(KEY_PLACEHOLDER_PROP, this.placeholder);
         }
-        fieldJson.put("rows", rows != null ? rows : 3);
-        Objects.requireNonNull(contentMode, "contentMode can not be null").setStyle(fieldJson);
-//        fieldJson.put("mode", Objects.requireNonNull(contentMode, "contentMode can not be null").codeMirrorToken);
-//        fieldJson.put("style", "codemirror");
+        // setStyle 统一下发 mode/style/rows 三键，rows 沿用本类「未配置退 3 行」的兜底语义
+        Objects.requireNonNull(contentMode, "contentMode can not be null")
+                .setStyle(fieldJson, this.rows != null ? this.rows : 3);
     }
 
     @TISExtension

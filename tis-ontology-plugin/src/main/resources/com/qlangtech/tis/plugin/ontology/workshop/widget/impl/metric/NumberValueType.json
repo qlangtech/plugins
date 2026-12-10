@@ -1,0 +1,7 @@
+{
+  "numericFormatting": {
+    "label": "数值格式化",
+    "help": "数值的展示格式（分组 / 小数位 / 记数法 / 单位）；选 off 则按原始数值展示",
+    "dftVal": "Numeric Formatting"
+  }
+}

@@ -91,7 +91,25 @@ public class TemporalBucketing extends XAxisBucketing {
         int unit = unitValue == null || unitValue < 1 ? 1 : unitValue;
         long alignedIndex = Math.floorDiv(((Number) rawGroup).longValue(), unit) * unit;
         LocalDateTime bucket = bucketStart(effective, alignedIndex);
-        return new BucketKey(bucket.format(bucketFormatter(effective)), bucket);
+        return new BucketKey(label(granularity, unitValue, (Number) rawGroup), bucket);
+    }
+
+    /**
+     * 数据库返回的对齐序号 → 人类可读标签（静态收口，零实例依赖）。
+     *
+     * <p> PivotTableWidget 的取数链路（{@code PivotDataProcessor#dimValue}）拿到的分组值只有
+     * 「粒度 + 单位数 + 序号」三个散装事实，没有本类实例可调 {@link #format}，故提供本静态入口。
+     * 序号公式、空值兜底与 {@link #format} 完全一致 —— 两边必须成对修改。
+     *
+     * <p>标签形态即与前端的选择写回契约：时间维单元格被选中时，前端按标签反解桶区间
+     * （如 {@code 2026-10} → [2026-10-01, 2026-11-01)），标签格式变化会静默产生错误谓词，
+     * 由 pivot-transform 的 jest 黄金用例钉住。
+     */
+    public static String label(TimeGranularity granularity, Integer unitValue, Number rawIndex) {
+        TimeGranularity effective = granularity == null ? TimeGranularity.DAY : granularity;
+        int unit = unitValue == null || unitValue < 1 ? 1 : unitValue;
+        long alignedIndex = Math.floorDiv(rawIndex.longValue(), unit) * unit;
+        return bucketStart(effective, alignedIndex).format(bucketFormatter(effective));
     }
 
     /**

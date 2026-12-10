@@ -21,9 +21,12 @@ import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.workshop.model.event.EventConfig;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * 点击后触发一串 Workshop 事件（切换页面、开关浮层、写变量、刷新数据…）。
@@ -43,6 +46,21 @@ public class EventClickAction extends WidgetClickAction {
     @FormField(type = FormFieldType.MULTI_DESCRIBLE_PLUGIN, desClazz = EventConfig.class,
             ordinal = 0, validate = {Validator.require})
     public List<EventConfig> events;
+
+    /**
+     * 每个事件一行：key 为事件类型短 key（{@link EventConfig#getEventType()}，与前端
+     * {@code WorkshopEvent.type} 字面量逐一相同），content 为事件名
+     * （{@link EventConfig#identityValue()}）。半配置（列表尚未填）时返回空列表。
+     */
+    @Override
+    public List<UDFDesc> getLiteria() {
+        if (this.events == null) {
+            return Collections.emptyList();
+        }
+        return this.events.stream()
+                .map((e) -> new UDFDesc(e.getEventType(), e.identityValue()))
+                .collect(Collectors.toList());
+    }
 
     @TISExtension
     public static class DefaultDescriptor extends BasicDescriptor {

@@ -35,6 +35,7 @@ import com.qlangtech.tis.plugin.ontology.TargetProperty;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
 import com.qlangtech.tis.plugin.ontology.sync.OntologyNeo4jSyncService;
 import com.qlangtech.tis.plugin.ontology.sync.OntologySyncQueue;
+import com.qlangtech.tis.runtime.module.misc.IControlMsgHandler;
 import com.qlangtech.tis.util.IPluginContext;
 import org.apache.commons.lang3.StringUtils;
 
@@ -110,7 +111,7 @@ public class DefaultOntologyObjectType extends OntologyObjectType implements IPl
 
     @JSONField(serialize = false)
     public final List<OptionWithEndType> getColOpts() {
-        return this.getPropsStep().getColOpts();
+        return this.getPropsStep().getColOpts(Optional.of(this));
     }
 
     @Override
@@ -184,6 +185,7 @@ public class DefaultOntologyObjectType extends OntologyObjectType implements IPl
     @TISExtension
     public static class DefaultDesc extends BasicDesc implements MultiStepsSupportHostDescriptor<OntologyObjectType> {
         public static final String KEY_DISPLAY_NAME_OBJECT_TYPE = "ObjectType";
+
         public DefaultDesc() {
             super();
         }
@@ -192,6 +194,32 @@ public class DefaultOntologyObjectType extends OntologyObjectType implements IPl
 //        public EndType getEndType() {
 //            return EndType.OntologyObjectType;
 //        }
+
+        @Override
+        public void httpProcess(IControlMsgHandler paramGetter, IPluginContext pluginContext, Context context) throws Exception {
+            final String type = paramGetter.getString("type");
+            if (StringUtils.isEmpty(type)) {
+                throw new IllegalArgumentException("param type can not be empty");
+            }
+            switch (type) {
+                case "previewObjectTypeRows" -> {
+                    // 对象类型详情页「数据预览」：keyset 游标分页，线格式同 datax preview_table_rows，
+                    // 前端 PreviewComponent 直接消费 bizresult
+                    String ontologyDomainId = paramGetter.getString("ontologyDomainId");
+                    if (StringUtils.isEmpty(ontologyDomainId)) {
+                        throw new IllegalArgumentException("param ontologyDomainId can not be empty");
+                    }
+                    String objTypeName = paramGetter.getString(OntologyObjectType.KEY_OBJECT_TYPE);
+                    if (StringUtils.isEmpty(objTypeName)) {
+                        throw new IllegalArgumentException("param " + OntologyObjectType.KEY_OBJECT_TYPE + " can not be empty");
+                    }
+                    Integer pageSize = Integer.parseInt(paramGetter.getString("pageSize", String.valueOf(ObjectTypePreviewRows.DEFAULT_PAGE_SIZE)));
+                    JSONObject postBody = pluginContext.getJSONPostContent();
+                    paramGetter.setBizResult(context, ObjectTypePreviewRows.preview(ontologyDomainId, objTypeName, pageSize, postBody));
+                }
+                default -> throw new IllegalStateException("illegal type:'" + type + "'");
+            }
+        }
 
         @Override
         public OntologyEnum getOntologyType() {

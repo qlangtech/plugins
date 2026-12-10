@@ -18,9 +18,10 @@ import com.qlangtech.tis.plugin.ontology.workshop.model.CategoricalBucketing;
 import com.qlangtech.tis.plugin.ontology.workshop.model.ChartLayer;
 import com.qlangtech.tis.plugin.ontology.workshop.model.ContinuousAxisConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.TisPluginFormTestSupport;
-import com.qlangtech.tis.plugin.ontology.workshop.model.MetricConfig;
+import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.metric.MetricConfig;
+import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.metric.NumberValueType;
 import com.qlangtech.tis.plugin.ontology.workshop.model.NumericFormatting;
-import com.qlangtech.tis.plugin.ontology.workshop.model.SecondaryMetricConfig;
+import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.metric.SecondaryMetricConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.model.SeriesConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.model.TemporalBucketing;
 import com.qlangtech.tis.plugin.ontology.workshop.model.XAxisBucketing;
@@ -753,8 +754,9 @@ public class TestChartXYStructure {
    * 数值格式化：抽象父类 + off / 默认开启两个子类；{@code enableNumericalFormatting}
    * 这个旁挂开关已删除。
    *
-   * <p>三处宿主（轴 / 指标 / 副指标）共用同一套多态，任何一个宿主漏改都会让「关掉格式化」
-   * 在那个宿主编不出来。
+   * <p>宿主之一的指标 / 副指标已把 numericFormatting 下沉到 valueType 多态实现的数值档
+   * （{@code NumberValueType}，2026-12），轴仍是直接宿主；任何一个宿主漏改都会让
+   * 「关掉格式化」在那个宿主编不出来。
    */
   @Test
   public void numericFormattingIsPolymorphic() throws Exception {
@@ -770,9 +772,7 @@ public class TestChartXYStructure {
 
     assertHostField(new CategoricalAxisConfig(), "numericFormatting", AbstractNumericFormatting.class,
       NumericFormatting.class);
-    assertHostField(new MetricConfig(), "numericFormatting", AbstractNumericFormatting.class,
-      NumericFormatting.class);
-    assertHostField(new SecondaryMetricConfig(), "numericFormatting", AbstractNumericFormatting.class,
+    assertHostField(new NumberValueType(), "numericFormatting", AbstractNumericFormatting.class,
       NumericFormatting.class);
   }
 

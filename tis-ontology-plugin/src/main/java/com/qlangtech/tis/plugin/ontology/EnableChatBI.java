@@ -224,8 +224,9 @@ public class EnableChatBI extends OntologyDomainManipulate implements ChatBIServ
     }
 
     @Override
-    public Optional<PayloadLink> manipulateManagerPath() {
-        return Optional.of(new PayloadLink("查看状态", "/base/ontology/" + this.ontologyDomain + "/chat-bi"));
+    public List<PayloadLink> manipulateManagerPath() {
+        return Collections.singletonList(
+                new PayloadLink("进入 ChatBI", "/base/ontology/" + this.ontologyDomain + "/chat-bi"));
     }
 
     @Override

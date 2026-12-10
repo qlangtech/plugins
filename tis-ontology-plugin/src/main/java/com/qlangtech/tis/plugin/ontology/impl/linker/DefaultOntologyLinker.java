@@ -97,6 +97,12 @@ public class DefaultOntologyLinker extends OntologyLinker implements IPluginStor
 
     @TISExtension
     public static class DefaultDesc extends Ontology.BasicDesc implements MultiStepsSupportHostDescriptor<OntologyLinker> {
+
+        /**
+         * 创建入口显示名，供 {@code Ontology#createOntologyEntryCreator} 的调用方以常量显式指定
+         * （与 {@code DefaultOntologyValueType.DefaultDesc#KEY_DISPLAY_NAME_VALUE_TYPE} 同一口径）。
+         */
+        public static final String KEY_DISPLAY_NAME_LINK_TYPE = "Link Type";
         public DefaultDesc() {
             super();
         }
@@ -144,7 +150,7 @@ public class DefaultOntologyLinker extends OntologyLinker implements IPluginStor
 
         @Override
         public String getDisplayName() {
-            return "Link Type";
+            return KEY_DISPLAY_NAME_LINK_TYPE;
         }
 
         @Override

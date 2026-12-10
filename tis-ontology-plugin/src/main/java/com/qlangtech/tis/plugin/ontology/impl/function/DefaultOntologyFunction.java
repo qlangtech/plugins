@@ -23,6 +23,7 @@ import com.qlangtech.tis.extension.OneStepOfMultiSteps;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.ontology.Ontology;
 import com.qlangtech.tis.plugin.ontology.OntologyFunction;
+import com.qlangtech.tis.plugin.ontology.OntologyType;
 import com.qlangtech.tis.util.IPluginContext;
 
 import java.util.List;
@@ -87,28 +88,28 @@ public class DefaultOntologyFunction extends OntologyFunction {
     /**
      * 获取编程语言
      */
-    public String getLanguage() {
+    public FunctionLanguage getLanguage() {
         return getMetadata().language;
     }
 
     /**
      * 获取函数类型
      */
-    public String getFunctionType() {
+    public FunctionType getFunctionType() {
         return getMetadata().functionType;
     }
 
     /**
-     * 获取输入参数配置（JSON）
+     * 获取输入参数定义列表
      */
-    public String getInputParameters() {
+    public List<FunctionInputParameter> getInputParameters() {
         return getImplementation().inputParameters;
     }
 
     /**
      * 获取返回类型
      */
-    public String getReturnType() {
+    public OntologyType getReturnType() {
         return getImplementation().returnType;
     }
 
@@ -120,9 +121,9 @@ public class DefaultOntologyFunction extends OntologyFunction {
     }
 
     /**
-     * 获取测试用例（JSON，可选）
+     * 获取测试用例列表（可选）
      */
-    public String getTestCases() {
+    public List<FunctionTestCase> getTestCases() {
         return getImplementation().testCases;
     }
 
@@ -133,9 +134,9 @@ public class DefaultOntologyFunction extends OntologyFunction {
 
         literia.add(new com.qlangtech.tis.plugin.datax.transformer.UDFDesc("Name", getName()));
         literia.add(new com.qlangtech.tis.plugin.datax.transformer.UDFDesc("Display Name", getDisplayName()));
-        literia.add(new com.qlangtech.tis.plugin.datax.transformer.UDFDesc("Language", getLanguage()));
-        literia.add(new com.qlangtech.tis.plugin.datax.transformer.UDFDesc("Function Type", getFunctionType()));
-        literia.add(new com.qlangtech.tis.plugin.datax.transformer.UDFDesc("Return Type", getReturnType()));
+        literia.add(new com.qlangtech.tis.plugin.datax.transformer.UDFDesc("Language", getLanguage().name()));
+        literia.add(new com.qlangtech.tis.plugin.datax.transformer.UDFDesc("Function Type", getFunctionType().name()));
+        literia.add(new com.qlangtech.tis.plugin.datax.transformer.UDFDesc("Return Type", getReturnType().getLiteria()));
 
         return literia;
     }
@@ -143,6 +144,12 @@ public class DefaultOntologyFunction extends OntologyFunction {
     @TISExtension
     public static class DefaultDesc extends Ontology.BasicDesc
             implements MultiStepsSupportHostDescriptor<OntologyFunction> {
+
+        /**
+         * 创建入口显示名，供 {@code Ontology#createOntologyEntryCreator} 的调用方以常量显式指定
+         * （与 {@code DefaultOntologyValueType.DefaultDesc#KEY_DISPLAY_NAME_VALUE_TYPE} 同一口径）。
+         */
+        public static final String KEY_DISPLAY_NAME_FUNCTION = "Function";
 
         @Override
         public Class<OntologyFunction> getHostClass() {
@@ -169,7 +176,7 @@ public class DefaultOntologyFunction extends OntologyFunction {
 
         @Override
         public String getDisplayName() {
-            return "Function";
+            return KEY_DISPLAY_NAME_FUNCTION;
         }
 
         @Override

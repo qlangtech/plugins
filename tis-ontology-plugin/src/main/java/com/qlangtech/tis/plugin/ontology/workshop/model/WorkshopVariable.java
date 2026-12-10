@@ -6,6 +6,7 @@ import com.qlangtech.tis.extension.Describable;
 import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtension;
+import com.qlangtech.tis.extension.impl.XmlFile;
 import com.qlangtech.tis.extension.util.PluginExtraProps;
 import com.qlangtech.tis.manage.common.Option;
 import com.qlangtech.tis.plugin.IEndTypeGetter;
@@ -97,7 +98,9 @@ import static com.qlangtech.tis.plugin.ontology.OntologyValueType.KEY_START_PERS
  *   <li><b>运行期</b>：前端 VariableService 构建依赖 DAG、拓扑排序、变更传播自动重算</li>
  *   <li><b>运行期</b>：{@code VariableBasedVisibility}（Overlay 用，支持比较表达式）与
  *       {@code ConditionalVisibility}（Section / Widget 用，仅判真假）引用变量做条件可见性</li>
- *   <li><b>运行期</b>：routingConfig 驱动跳转，stateSavingConfig 持久化变量值</li>
+ *   <li><b>运行期</b>：{@code interfaceConfig} / {@code routingConfig} / {@code stateSavingConfig}
+ *       三个 config 字段表单已隐藏（json {@code disable: true}）、运行期尚未接入，
+ *       类与落盘保留待后续期实现</li>
  * </ol>
  *
  * <h3>持久化</h3>
@@ -128,6 +131,20 @@ public abstract class WorkshopVariable implements Describable<WorkshopVariable>,
     private static final Logger logger = LoggerFactory.getLogger(WorkshopVariable.class);
     public static final String VARIABLE_DIR_NAME = "variables";
     private static final WorkshopVariableStoreGetter storeGetter = new WorkshopVariableStoreGetter();
+
+    /**
+     * {@code lazyLoading} 已废弃（2026-11）：前端变量一律按需计算，字段已从本类删除。
+     * 存量变量 XML 中可能残留 {@code <lazyLoading>} 节点，XStream 反序列化对配置节点是
+     * 严格口径，这里向共享实例注册 omitField 兜底 —— 同时抑制反序列化报错与序列化回写。
+     *
+     * <p>omitField 按「字段声明类」注册，本类是 12 个变量类型子类的基类，因此对全部子类
+     * 的实例同样生效（由 {@code TestWorkshopVariableLegacyXmlCompat} 锚点实证）。
+     * 变量落盘走 {@code KeyedPluginStore} → {@code XmlFile.DEFAULT_XSTREAM} 共享实例，
+     * 注册到这里即覆盖全部读写路径。
+     */
+    static {
+        XmlFile.DEFAULT_XSTREAM.omitField(WorkshopVariable.class, "lazyLoading");
+    }
 
     public static List<WorkshopVariable> loadAll(String ontologyDomainId, String workshop) {
 
@@ -250,20 +267,6 @@ public abstract class WorkshopVariable implements Describable<WorkshopVariable>,
      */
     @FormField(ordinal = 2, type = FormFieldType.ENUM)
     public RecomputeBehavior recomputeBehavior = RecomputeBehavior.AUTOMATIC;
-
-    /**
-     * 是否延迟加载变量值，直到实际使用时才计算。
-     *
-     * <p><b>已废弃（2026-11）：前端变量一律按需计算，本字段不再有任何执行点。</b>
-     * 现在 {@code VariableService} 只在出现订阅者（widget 的 {@code watchValue*}）时才计算变量的值，
-     * 与这里的取值无关 —— 见前端 {@code variable.service.ts#ensureDemand}。
-     *
-     * <p>之所以保留字段而不删：它已落在存量模块的 XML 里（{@code <lazyLoading>false</lazyLoading>}），
-     * 而 XStream 的反序列化对配置节点是严格口径，删字段会让已有 workshop 模块打不开。
-     * 保留即「忽略」，无需数据迁移。
-     */
-    @FormField(ordinal = 3, type = FormFieldType.ENUM, validate = {Validator.require})
-    public Boolean lazyLoading = false;
 
     /**
      * 变量与外部接口的输入映射（模块间变量传递）。
@@ -561,17 +564,15 @@ public abstract class WorkshopVariable implements Describable<WorkshopVariable>,
      *
      * <p>TIS 没有 descriptor 层的候选过滤钩子，唯一的注入口是字段级 extra props 上的
      * {@code subDescEnumFilter}（消费方 {@code PropertyType.applicableDescriptors(boolean)}）。
-     * 本构造器直接向 {@link Descriptor#fieldExtraDescs} 写入该键：
+     * 本构造器经共享 API {@link PluginExtraProps.Props#setDescFilter(Class, String, Object...)}
+     * （显式方法名变体，过滤入口是 {@link VariableDefinitionConfig#applicableDefinitions}）
+     * 向 {@link Descriptor#fieldExtraDescs} 写入该键：
      * {@code PluginExtraProps.load()} 会把 {@code fieldExtraDescs} <b>最后</b>合并到各类
      * {@code .json} 之上，因此基类 {@code WorkshopVariable.json} 里 {@code definitionConfig}
      * 的 label / help 会被保留（合并是按 key 递归深合并），这里只需加一个叶子键。
      *
      * <p>Groovy 产物的类名是 {@code <子类 SimpleName>_definitionConfig_SubFilter} —— 逐子类唯一，
      * 不会在 Groovy 的类缓存里互相覆盖（{@code PropertyType} 取的是具体子类作为 ownerClazz）。
-     * 脚本里必须用 <b>FQCN</b> 引用目标类：框架的模板只 import 了
-     * {@code Function} / {@code List} / {@code Descriptor}。
-     *
-     * <p>注意脚本里的形参名固定为 {@code desc}（见 {@code PropertyType} 的模板）。
      */
     public abstract static class BasicDescriptor extends Descriptor<WorkshopVariable>
             implements DescriptorUseableShortComment, IEndTypeGetter, WorkshopCptTypeGetter {
@@ -581,14 +582,14 @@ public abstract class WorkshopVariable implements Describable<WorkshopVariable>,
         protected BasicDescriptor(VariableType variableType) {
             this.variableType = Objects.requireNonNull(variableType, "variableType can not be null");
 
-            JSONObject props = new JSONObject();
-            props.put(PluginExtraProps.KEY_ENUM_FILTER,
-                    "return " + VariableDefinitionConfig.class.getName() + ".applicableDefinitions("
-                            + VariableType.class.getName() + "." + variableType.name() + ", desc);");
+            PluginExtraProps.Props props = this.fieldExtraDescs.getProp(KEY_DEFINITION_CONFIG);
+            // 候选裁剪走共享 API setDescFilter（显式方法名变体，过滤入口是 applicableDefinitions
+            // 而非约定名 descFilter）：枚举常量实参编进脚本为 VariableType 枚举字面量，
+            // 生成的脚本形如 return ...VariableDefinitionConfig.applicableDefinitions(desc, VariableType.XXX);
+            props.setDescFilter(VariableDefinitionConfig.class, "applicableDefinitions", variableType);
             // 类型已是静态事实，help 可一并写死；覆盖基类 json 里的通用兜底文案
-            props.put(Option.KEY_HELP,
+            props.getProps().put(Option.KEY_HELP,
                     "为'" + variableType.shortComment() + "'类型选择定义方式");
-            this.fieldExtraDescs.put(KEY_DEFINITION_CONFIG, new PluginExtraProps.Props(props));
         }
 
 //        protected IPluginStore<WorkshopVariable> getPluginStore(UploadPluginMeta pluginMeta) {

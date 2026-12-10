@@ -1,0 +1,10 @@
+{
+  "prompt": {
+    "label": "Value Type 提示词",
+    "rows": 3,
+    "dftVal": "com.qlangtech.tis.plugin.ontology.impl.infer.OntologyResourceInferenceConfig.valueType.getPrompt()",
+    "help": "用于LLM推理使用生成Value Type提示词，可按照需要修改",
+    "style": "codemirror",
+    "mode": "text/markdown"
+  }
+}

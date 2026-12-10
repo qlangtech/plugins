@@ -190,8 +190,8 @@ public class DeserializeOntologyRes {
                     pluginContext.getContext().setContext(context);
                     ontologyRes.executeInfer(batch, pluginContext, ctx
                             , Triple.of(OntologyResourceInferenceConfig.glossary, step2Prompt.glossaryPrompt, true)
-                            , Triple.of(OntologyResourceInferenceConfig.sharedPropertyConfig, step2Prompt.sharedPropertyPrompt, step2Prompt.enableSharedPropertyInfer)
-                            , Triple.of(OntologyResourceInferenceConfig.valueType, step2Prompt.valueTypePrompt, step2Prompt.enableValueTypeInfer));
+                            , Triple.of(OntologyResourceInferenceConfig.sharedPropertyConfig, step2Prompt.sharedPropertyInfer.getPrompt(), step2Prompt.sharedPropertyInfer.enable())
+                            , Triple.of(OntologyResourceInferenceConfig.valueType, step2Prompt.valueTypeInfer.getPrompt(), step2Prompt.valueTypeInfer.enable()));
                     falid = false;
                 } finally {
                     ontologyRes.runningFutures.remove(InferBatch.NorLinkTypeBatch);

@@ -17,10 +17,14 @@
  */
 package com.qlangtech.tis.plugin.ontology.workshop.widget;
 
+import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
+
+import java.util.List;
 
 /**
  * 点击后在新窗口/当前窗口打开一个 URL。
@@ -43,6 +47,14 @@ public class UrlClickAction extends WidgetClickAction {
      */
     @FormField(ordinal = 1, type = FormFieldType.ENUM)
     public Boolean openInNewTab = true;
+
+    /**
+     * 摘要即目标 URL；{@link #openInNewTab} 是展示层开关（默认 true），不进摘要。
+     */
+    @Override
+    public List<UDFDesc> getLiteria() {
+        return Lists.newArrayList(new UDFDesc("url", this.url));
+    }
 
     @TISExtension
     public static class DefaultDescriptor extends BasicDescriptor {

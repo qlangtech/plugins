@@ -17,7 +17,6 @@
  */
 package com.qlangtech.tis.plugin.ontology.sync;
 
-import com.qlangtech.tis.plugin.ontology.EnableChatBI;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
 import com.qlangtech.tis.util.IPluginContext;
 import org.slf4j.Logger;
@@ -56,13 +55,17 @@ public class OntologySyncQueue {
 
     /**
      * 提交一个同步任务到队列（非阻塞）。
+     *
+     * <p>gate 口径：Neo4j 已启动（{@link Neo4jStoreManager#isStarted()}）。本类为懒加载单例——
+     * 既未启用 ChatBI 也未发生过 AI 检索守卫重建的部署，实体保存不触发嵌入式 Neo4j 启动、
+     * 零同步开销；一旦 Neo4j 被任一消费者拉起，所有域的实体保存均增量同步（巡检器
+     * {@code patrolOrphanNodes} 本就遍历所有域，基础设施语义早已是全局的）。
      */
     public static void enqueue(OntologySyncTask task) {
-        OntologyPluginMeta pluginMeta = OntologyPluginMeta.createPluginMeta(task.pluginContext.getContext());
-        EnableChatBI chatBI = EnableChatBI.load(pluginMeta.getDomain());
-        if (chatBI != null) {
-            QUEUE.offer(task);
+        if (!Neo4jStoreManager.isStarted()) {
+            return;
         }
+        QUEUE.offer(task);
     }
 
     public static abstract class OntologySyncTask implements Runnable {

@@ -1,18 +1,35 @@
 {
-  "objectSetVar": {
-    "help": "选择提供甘特图数据的对象集变量",
-    "placeholder": "请选择对象集变量"
+  "layers": {
+    "label": "图层",
+    "help": "甘特图的数据图层：每个图层 = 一份数据源 + 一种事件类型；多图层合并渲染在同一张甘特图上，图例条可切换图层显隐"
   },
-  "labelProp": {
-    "help": "选择对象中作为任务名称的字符串属性",
-    "placeholder": "请选择标签属性"
+  "rowOrdering": {
+    "label": "行组排序",
+    "help": "配置了「行分组属性」时，行组的排列方式：分组值字母序 / 组内首事件开始时间",
+    "dftVal": "GROUP_ALPHABETICAL"
   },
-  "startProp": {
-    "help": "选择对象中作为开始时间的日期属性",
-    "placeholder": "请选择开始时间属性"
+  "gridUnit": {
+    "label": "网格粒度",
+    "help": "时间轴网格标记的粒度（年/季/月/周/日/时/分/秒）；留空由图表自适应"
   },
-  "endProp": {
-    "help": "选择对象中作为结束时间的日期属性",
-    "placeholder": "请选择结束时间属性"
+  "timelineStartVar": {
+    "label": "时间窗起点变量",
+    "help": "用该时间戳变量的值钉住时间轴起点；留空则自适应数据范围。建议选时间戳型变量（日期型会带整日偏差）",
+    "placeholder": "请选择时间戳变量（可选）"
+  },
+  "timelineEndVar": {
+    "label": "时间窗终点变量",
+    "help": "用该时间戳变量的值钉住时间轴终点；留空则自适应数据范围",
+    "placeholder": "请选择时间戳变量（可选）"
+  },
+  "stacking": {
+    "label": "行布局",
+    "help": "任务条的行布局方式：每事件一行 / 同组同行允许重叠 / 同组内非重叠压缩（重叠的自动挪到新行）",
+    "dftVal": "NEW_ROWS"
+  },
+  "showCurrentTime": {
+    "label": "当前时间指示器",
+    "help": "在图上画一条「现在」竖线，便于对照任务进度",
+    "dftVal": false
   }
 }

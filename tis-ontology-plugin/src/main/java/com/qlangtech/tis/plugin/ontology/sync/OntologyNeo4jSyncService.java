@@ -39,6 +39,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static com.qlangtech.tis.plugin.ontology.sync.CypherParams.CARDINALITY;
 import static com.qlangtech.tis.plugin.ontology.sync.CypherParams.DOMAIN;
@@ -75,6 +76,9 @@ public class OntologyNeo4jSyncService {
 
     private final GraphDatabaseService db;
     private final OntologyGraphMapper mapper;
+
+    /** 域级懒就绪守卫锁（{@link #ensureDomainGraphPopulated} 双检锁用，per-domain 一把） */
+    private static final ConcurrentHashMap<String, Object> ENSURE_LOCKS = new ConcurrentHashMap<>();
 
     private OntologyNeo4jSyncService(GraphDatabaseService db, OntologyEmbeddingService embeddingService) {
         this.db = db;
@@ -148,6 +152,38 @@ public class OntologyNeo4jSyncService {
             tx.execute("MATCH (d:OntologyDomain {name: $domain}) DETACH DELETE d",
                     Map.of(DOMAIN, domain));
             tx.commit();
+        }
+    }
+
+    // ================================================================
+    //  域图懒就绪守卫
+    // ================================================================
+
+    /**
+     * 域图懒就绪守卫：图中无 ObjectType 且 XML 侧确有实体时执行一次 {@link #fullRebuild}。
+     * 供 Workshop AI 检索路径调用（{@code OntologySyncQueue.enqueue} 的增量同步在 Neo4j
+     * 启动前被 gate 丢弃，存量域图空需此处补齐；图非空则零开销直接返回）。
+     *
+     * <p>判空口径取 {@code objectTypeCount}：检索成功的前提是图里有 OT。XML 侧也为空时
+     * 不重建、直接返回——让检索自然落空，由调用方 {@code MissingOntologyException}
+     * 的既有 fail-fast 语义接管。守卫内部异常不吞，直接向上传播暴露真实原因。
+     */
+    public void ensureDomainGraphPopulated(String domain) {
+        if (StringUtils.isEmpty(domain)) {
+            throw new IllegalArgumentException("param domain can not be empty");
+        }
+        if (getStats(domain).objectTypeCount() > 0) {
+            return; // 图已有数据
+        }
+        if (OntologyObjectType.loadAll(domain).isEmpty()) {
+            return; // XML 侧也空：不重建，fail fast 语义交由检索侧
+        }
+        Object lock = ENSURE_LOCKS.computeIfAbsent(domain, k -> new Object());
+        synchronized (lock) {
+            if (getStats(domain).objectTypeCount() > 0) {
+                return; // 并发请求 double-check：先入锁者已完成重建
+            }
+            fullRebuild(domain);
         }
     }
 

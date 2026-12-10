@@ -23,6 +23,7 @@ import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
 import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
+import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.WidgetOptionHelper;
 
 import java.util.List;
 
@@ -36,7 +37,7 @@ import java.util.List;
  */
 public class FunctionBackedRule extends OntologyActionRule {
 
-    @FormField(ordinal = 0, type = FormFieldType.INPUTTEXT, validate = {Validator.require})
+    @FormField(ordinal = 0, type = FormFieldType.SELECTABLE, validate = {Validator.require})
     public String functionId;
 
     /**
@@ -81,6 +82,15 @@ public class FunctionBackedRule extends OntologyActionRule {
 
     @TISExtension
     public static class DefaultDescriptor extends BaseRuleDescriptor {
+
+        public DefaultDescriptor() {
+            super();
+            // SELECTABLE 字段必须在 descriptor 上登记候选来源，否则 DescriptorsJSON#getSelectOptions
+            // 直接抛异常、整张表单打不开。走 FieldRefConfig 重载（与变量族惯例一致）：急切调用，
+            // config 构造期零重逻辑；候选 = 当前本体域全部已注册 Function（value 即
+            // identityValue()），渲染期取不到上下文时 helper 内部降级为空列表。
+            this.registerSelectOptions("functionId", WidgetOptionHelper.getOntologyFunctionOptions());
+        }
 
         @Override
         public RuleType getRuleType() {

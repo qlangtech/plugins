@@ -301,6 +301,12 @@ public class DefaultOntologyAction extends OntologyAction {
     public static class DefaultDesc extends Ontology.BasicDesc
             implements MultiStepsSupportHostDescriptor<OntologyAction> {
 
+        /**
+         * 创建入口显示名，供 {@code Ontology#createOntologyEntryCreator} 的调用方以常量显式指定
+         * （与 {@code DefaultOntologyFunction.DefaultDesc#KEY_DISPLAY_NAME_FUNCTION} 同一口径）。
+         */
+        public static final String KEY_DISPLAY_NAME_ACTION = "Action";
+
         @Override
         public Class<OntologyAction> getHostClass() {
             return OntologyAction.class;
@@ -392,7 +398,10 @@ public class DefaultOntologyAction extends OntologyAction {
                     result.put("descriptors", new DefaultDescriptorsJSON(TIS.get().getDescriptor(ActionParameters.class)).getDescriptorsJSON());
                     if (paramPool != null) {
                         result.put("parameters", new DescribableJSON(paramPool).getItemJson());
-                        result.put("previewDescriptors", ActionFormDescriptorBuilder.build(paramMeta, paramPool));
+                        // 落盘态：直接读 save 时写入 form/ 的 groovy+json 产物（执行期的稳定渲染源），
+                        // 不再从参数池现场推导 —— 生成器代码升级后仍回放保存时刻的表单结构
+                        result.put("previewDescriptors", ActionFormDescriptorBuilder.loadFromDisk(
+                                paramMeta.getDomain(), paramMeta.getPluginIdVal()));
                     }
                     // 规则类型决定 Form 预览的提交语义（删除类 action 预览只显示红色删除按钮），
                     // 与 resolveRuntimeForm 下发给 workshop 模态框的同源同值
@@ -436,9 +445,9 @@ public class DefaultOntologyAction extends OntologyAction {
                      * 在review模式下执行action
                      */
                     // 执行用户填写的表单内容。预览表单是运行时按 domain+actionName 生成的
-                    // ActionForm（如 ChartxyDailyReportCreateActionForm），
-                    // 不在 Sezpoz 扩展索引里，不能按 impl 全局反查 descriptor，
-                    // 须由当前 Action 已持久化的参数池现场生成。
+                    // ActionForm（如 ChartxyDailyReportCreateActionForm），不在 Sezpoz 扩展索引里，
+                    // 不能按 impl 全局反查 descriptor；live 编辑的参数池来自 POST 体（尚未落盘，
+                    // form/ 磁盘产物不含本次改动），descriptor 只能由其现场推导。
                     JSONObject post = pluginContext.getJSONPostContent();
                     JSONObject previewForm = Objects.requireNonNull(
                             post.getJSONObject("previewItem"), "previewItem can not be null");
@@ -462,7 +471,9 @@ public class DefaultOntologyAction extends OntologyAction {
 //                        paramGetter.addErrorMessage(context, "Action '" + actionName + "' 尚未配置参数池");
 //                        return;
 //                    }
-                    executePreviewForm(actionTypes, paramMeta, paramPool, previewForm, deleteConfirmed, paramGetter, context);
+                    executePreviewForm(actionTypes,
+                            ActionFormDescriptorBuilder.buildDescriptor(paramMeta, paramPool),
+                            previewForm, deleteConfirmed, paramGetter, context);
                 }
                 case "executeAction" -> {
                     // workshop 按钮组提交运行时表单执行。与 executeActionRule 分支的差异：
@@ -479,8 +490,11 @@ public class DefaultOntologyAction extends OntologyAction {
                         paramGetter.addErrorMessage(context, "Action '" + actionName + "' 尚未配置参数池");
                         return;
                     }
-                    executePreviewForm(actionTypes, paramMeta, paramPool, previewForm, deleteConfirmed,
-                            paramGetter, context);
+                    // 落盘态：表单 descriptor 从 form/ 产物读回（与 resolveRuntimeForm 渲染同源），
+                    // 不再由参数池现场推导；产物缺失直接抛错（强一致，提示重新保存）
+                    executePreviewForm(actionTypes, ActionFormDescriptorBuilder.loadDescriptorFromDisk(
+                                    paramMeta.getDomain(), paramMeta.getPluginIdVal()),
+                            previewForm, deleteConfirmed, paramGetter, context);
                 }
                 case "resolveLinkTargets" -> {
                     // 链接 Action 的目标对象下拉候选：按 targetObjectType 现查一批行。
@@ -499,13 +513,13 @@ public class DefaultOntologyAction extends OntologyAction {
                             linkActionType.resolveTargetOptions(ontologyName, targetParamPool, limit));
                 }
                 case "resolveRuntimeForm" -> {
-                    // workshop 按钮组打开运行时表单：参数池已落盘，直接加载并现场生成
-                    // 「参数池 → 扁平运行时表单」的 descriptor 回传（与 resolveActionForm 同构），
+                    // workshop 按钮组打开运行时表单：参数池已落盘，直接读 form/ 落盘产物还原
+                    // descriptor 回传（与 executeAction 执行链路同源，生成器代码升级不漂移），
                     // 再附上对象身份字段名供前端预填选中对象的 rid。
-                    // com.alibaba.fastjson.JSONObject result = new com.alibaba.fastjson.JSONObject();
                     ActionParameters paramPool = ActionParameters.loadParameters(paramMeta);
                     result.put("previewDescriptors",
-                            paramPool == null ? null : ActionFormDescriptorBuilder.build(paramMeta, paramPool));
+                            paramPool == null ? null : ActionFormDescriptorBuilder.loadFromDisk(
+                                    paramMeta.getDomain(), paramMeta.getPluginIdVal()));
                     // 显示配置（紧凑布局/表单宽度）扁平化后下发：off 或参数池未配置时为 null，
                     // 前端据此走框架缺省。刻意不走 ActionFormDescriptorBuilder 通道 ——
                     // 那条路受 contentHash 预览缓存约束，displayConfig 变更不会改 groovy/json 哈希。
@@ -772,20 +786,20 @@ public class DefaultOntologyAction extends OntologyAction {
         }
 
         /**
-         * 把前端 {@code Item.project()} 投影（{@code {impl, vals}}）经参数池现场生成的 descriptor
-         * 解析、校验并执行。{@code executeActionRule} / {@code executeAction} 两分支共用，
-         * 差异只在参数池来源（详情页编辑 vs 磁盘落盘），此处只做「参数池已就绪」之后的事。
+         * 把前端 {@code Item.project()} 投影（{@code {impl, vals}}）经表单 descriptor 解析、校验并执行。
+         * {@code executeActionRule} / {@code executeAction} 两分支共用，descriptor 由调用方按各自
+         * 参数池来源解析传入：落盘态执行 = {@code loadDescriptorFromDisk} 读 form/ 产物；
+         * live 编辑预览 = {@code buildDescriptor} 现场推导。此处只做「descriptor 已就绪」之后的事。
          *
          * <p>按列表顺序逐条执行：前面规则的副作用（如创建对象）必须先于后面规则的写操作落地。
          * 全部规则跑在一个事务作用域内（见 {@link #executeActionTypes}），任一条失败即中断、
          * 后面的规则不再执行，且此前规则的写入整体回滚 —— 与 Palantir「按顺序编译成一次编辑」
          * 的原子语义一致。
          */
-        private static void executePreviewForm(List<ActionType> actionTypes, OntologyPluginMeta paramMeta,
-                                               ActionParameters paramPool, JSONObject previewForm,
+        private static void executePreviewForm(List<ActionType> actionTypes, Descriptor<?> formDesc,
+                                               JSONObject previewForm,
                                                boolean deleteConfirmed,
                                                IControlMsgHandler paramGetter, Context context) {
-            Descriptor<?> formDesc = ActionFormDescriptorBuilder.buildDescriptor(paramMeta, paramPool);
             String impl = previewForm.getString(AttrValMap.PLUGIN_EXTENSION_IMPL);
             if (!formDesc.getId().equals(impl)) {
 //                paramGetter.addErrorMessage(context,
@@ -849,7 +863,7 @@ public class DefaultOntologyAction extends OntologyAction {
 
         @Override
         public String getDisplayName() {
-            return "Action";
+            return KEY_DISPLAY_NAME_ACTION;
         }
 
         @Override

@@ -135,7 +135,10 @@ public class WorkshopAIGenerator {
         }
         PromptBuilder promptBuilder = new PromptBuilder(
                 new OntologyContextRetriever(
-                        com.qlangtech.tis.plugin.ontology.graphrag.DefaultGraphRAGService.getInstance()),
+                        com.qlangtech.tis.plugin.ontology.graphrag.DefaultGraphRAGService.getInstance(),
+                        // 域图懒就绪守卫：lambda 延迟取单例，检索真正发生时才启动嵌入式 Neo4j（首次需数秒）
+                        (d) -> com.qlangtech.tis.plugin.ontology.sync.OntologyNeo4jSyncService.getInstance()
+                                .ensureDomainGraphPopulated(d)),
                 new WidgetProfileCollector(), new VariableProfileCollector());
         ComponentSchemaRegistry registry = new ComponentSchemaRegistry();
         return new WorkshopAIGenerator(provider, promptBuilder,
@@ -269,9 +272,6 @@ public class WorkshopAIGenerator {
      * @param existingWidgetIds 模块存量 widget identity（首次生成传空 set）
      * @param cb                进度回调，可为 null；percent 按实例数比例推进，
      *                          message 形如 "已生成变量 订单列表(2/5)"
-     * @param itemSink          草稿条目汇（step-22 向导预览用）：每个实例通过校验后
-     *                          立即装配 {@link WorkshopDraftItem} 推给注册器（SSE 实时
-     *                          上屏）；可为 null（旧端点一把梭路径不消费）
      * @return 已通过全部校验、尚未落盘的批产物（落盘由 step-18 消费）
      * @throws GenerationException profile 缺失 / LLM 调用失败 / 修复环用尽 /
      *                             Action 前置校验失败 / 整批终验未过

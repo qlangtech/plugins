@@ -93,13 +93,13 @@ public class TestWorkshopModuleStepChain {
     @Test
     public void testHostStepDescriptionListMatchesChain() {
         assumeEnv();
-        WorkshopModule.DefaultDescriptor hostDesc = new WorkshopModule.DefaultDescriptor();
+        WorkshopModuleWithInfer.DefaultDescriptor hostDesc = new WorkshopModuleWithInfer.DefaultDescriptor();
         List<OneStepOfMultiSteps.BasicDesc> steps = hostDesc.getStepDescriptionList();
         Assert.assertEquals("三步向导", 3, steps.size());
         Assert.assertEquals(OneStepOfMultiSteps.Step.Step1, steps.get(0).getStep());
         Assert.assertEquals(OneStepOfMultiSteps.Step.Step2, steps.get(1).getStep());
         Assert.assertEquals(OneStepOfMultiSteps.Step.Step3, steps.get(2).getStep());
-        Assert.assertEquals(WorkshopModule.class, hostDesc.getHostClass());
+        Assert.assertEquals(WorkshopModuleWithInfer.class, hostDesc.getHostClass());
 
         // 步骤描述（前端 nz-steps 文案）非空
         for (OneStepOfMultiSteps.BasicDesc desc : steps) {
@@ -112,13 +112,20 @@ public class TestWorkshopModuleStepChain {
      * {@code DescriptorsJSON.multiStepsPropsSet} 不会下发 multiStepsCfg，前端不会
      * 进入向导形态（静默退化为旧单表单，无编译信号）。
      */
+    /**
+     * 搁置后 WithInfer Desc 已摘掉 @TISExtension（注册表里查不到）—— 直接实例化断言；
+     * 并反向钉住：普通 WorkshopModule 的 Desc 不得实现 MultiStepsSupportHostDescriptor
+     * （否则普通创建表单会被前端渲染成多步骤向导形态）。
+     */
     @Test
     public void testHostDescriptorIsMultiStepsCapable() {
+        Assert.assertTrue("WorkshopModuleWithInfer descriptor 应实现 MultiStepsSupportHostDescriptor",
+                new WorkshopModuleWithInfer.DefaultDescriptor() instanceof MultiStepsSupportHostDescriptor);
         assumeEnv();
-        Descriptor<WorkshopModule> desc = TIS.get().getDescriptor(WorkshopModule.class);
-        Assert.assertNotNull(desc);
-        Assert.assertTrue("WorkshopModule descriptor 应实现 MultiStepsSupportHostDescriptor",
-                desc instanceof MultiStepsSupportHostDescriptor);
+        Descriptor<WorkshopModule> plainDesc = TIS.get().getDescriptor(WorkshopModule.class);
+        Assert.assertNotNull(plainDesc);
+        Assert.assertFalse("普通 WorkshopModule descriptor 不得实现 MultiStepsSupportHostDescriptor（搁置语义）",
+                plainDesc instanceof MultiStepsSupportHostDescriptor);
     }
 
     // ──────────────────── 2. 宿主字段映射 ────────────────────
@@ -130,7 +137,7 @@ public class TestWorkshopModuleStepChain {
         step1.description = "向导创建的模块";
         step1.stateSavingEnabled = true;
 
-        WorkshopModule module = new WorkshopModule();
+        WorkshopModuleWithInfer module = new WorkshopModuleWithInfer();
         module.setSteps(new OneStepOfMultiSteps[]{step1});
 
         Assert.assertEquals("setSteps 应把 Step1.name 回拷宿主字段（module.name 直读方语义保持）",
@@ -149,7 +156,7 @@ public class TestWorkshopModuleStepChain {
      */
     @Test
     public void testLegacyInstanceSynthesizesStep1InsteadOfEmpty() {
-        WorkshopModule legacy = new WorkshopModule();
+        WorkshopModuleWithInfer legacy = new WorkshopModuleWithInfer();
         legacy.name = "legacy_module";
         legacy.description = "存量模块";
         legacy.stateSavingEnabled = false;
@@ -169,7 +176,7 @@ public class TestWorkshopModuleStepChain {
      */
     @Test
     public void testLegacySynthesisKeepsPolymorphicFieldTypes() {
-        WorkshopModule legacy = new WorkshopModule();
+        WorkshopModuleWithInfer legacy = new WorkshopModuleWithInfer();
         legacy.autoRefreshConfig = new com.qlangtech.tis.plugin.ontology.workshop.model.AutoRefreshConfigOff();
         legacy.routingConfig = new com.qlangtech.tis.plugin.ontology.workshop.model.RoutingConfigOff();
 
@@ -188,7 +195,7 @@ public class TestWorkshopModuleStepChain {
     @Test
     public void testLegacyInstanceEditRenderDoesNotThrow() throws Exception {
         assumeEnv();
-        WorkshopModule legacy = new WorkshopModule();
+        WorkshopModuleWithInfer legacy = new WorkshopModuleWithInfer();
         legacy.name = "legacy_edit_module";
         legacy.description = "存量模块编辑回填";
         legacy.stateSavingEnabled = false;
@@ -206,7 +213,7 @@ public class TestWorkshopModuleStepChain {
         try {
             com.qlangtech.tis.extension.impl.MultiStepsHostPluginFormProperties props //
                     = new com.qlangtech.tis.extension.impl.MultiStepsHostPluginFormProperties(
-                    new WorkshopModule.DefaultDescriptor());
+                    new WorkshopModuleWithInfer.DefaultDescriptor());
             com.alibaba.fastjson.JSON json = props.getInstancePropsJson(legacy,
                     java.util.Collections.emptyList());
 

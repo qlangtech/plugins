@@ -8,6 +8,7 @@ import com.qlangtech.tis.plugin.ontology.workshop.TisPluginFormTestSupport;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.DefaultPagenator;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.NoPagenator;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.Pagenator;
+import com.qlangtech.tis.util.RelevantFieldsContextAttrValMap;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -183,6 +184,62 @@ public class TestObjectTableWidgetPagenator {
     // ===================================================================
     // 4. 结构契约
     // ===================================================================
+
+    /**
+     * 两阶段相关字段白名单的快照语义 —— pagenator 静默失效的根因回归钉。
+     *
+     * <p>曾经验证过的事实：{@code RelevantFieldKeys.apply()} 在
+     * {@code createRelevantFieldsContext()} 内部即以 {@code stream().toList()} 把调用方
+     * 的 string list **快照**进 {@code RelevantFieldKey} 列表；此后（哪怕在
+     * {@code createPluginInstance()} 之前）再往那个 string list {@code add} 都是
+     * no-op —— 懒求值的 {@code getKVTuples()} 过滤器读的是 {@code RelevantFieldKey}
+     * 列表，不是调用方的 string list。实例化阶段的追加必须走
+     * {@code addToFieldNewInstanceRelevantKeys()}（fieldValRequired=false，
+     * NonRequiredPropertyType 放宽 require）。本测试把这个「两种写法一真一假」钉住：
+     * <ul>
+     *   <li>错误写法（曾让 pagenator 恒为 null、get_data 恒回 totalCount=-1）不生效；</li>
+     *   <li>正确写法生效，且以「可选」语义进入白名单。</li>
+     * </ul>
+     */
+    @Test
+    public void instancePhaseKeysMustGoThroughAddToFieldNewInstanceRelevantKeys() {
+        List<String> relevantFields = new ArrayList<>(List.of("objectSetVar", "columns"));
+        RelevantFieldsContextAttrValMap.RelevantFieldKeys keys =
+                new RelevantFieldsContextAttrValMap.RelevantFieldKeys("objectSetVar") {
+                    @Override
+                    protected List<String> toFieldValiateRelevantKeysCreator(Descriptor descriptor) {
+                        return relevantFields;
+                    }
+
+                    @Override
+                    protected List<String> toFieldNewInstanceRelevantKeysCreator() {
+                        return List.of(ObjectTableWidget.KEY_PAGENATOR);
+                    }
+                };
+        // apply() 即快照点（createRelevantFieldsContext 内部第一件事就是调它）；descriptor
+        // 传 null 即可 —— 本匿名子类的两个 creator 都不使用它。
+        keys.apply(null);
+
+        // ---- 错误写法：改已被快照断开的 string list，白名单纹丝不动 ----
+        relevantFields.add(ObjectTableWidget.KEY_PAGENATOR);
+        Assert.assertFalse("validate 阶段快照不含 pagenator",
+                containsKey(keys, ObjectTableWidget.KEY_PAGENATOR));
+
+        // ---- 正确写法：实例化阶段追加，以 fieldValRequired=false 进入白名单 ----
+        keys.addToFieldNewInstanceRelevantKeys();
+        Assert.assertTrue("addToFieldNewInstanceRelevantKeys 后白名单应含 pagenator",
+                containsKey(keys, ObjectTableWidget.KEY_PAGENATOR));
+
+        RelevantFieldsContextAttrValMap.RelevantFieldKey pagenatorKey = keys.relevantFieldKeys.stream()
+                .filter((k) -> k.getFieldKey().equals(ObjectTableWidget.KEY_PAGENATOR))
+                .findFirst().orElseThrow(AssertionError::new);
+        Assert.assertFalse("实例化阶段追加的字段是「有就带上」，不参与 required 校验",
+                pagenatorKey.isFieldValRequired());
+    }
+
+    private static boolean containsKey(RelevantFieldsContextAttrValMap.RelevantFieldKeys keys, String fieldKey) {
+        return keys.relevantFieldKeys.stream().anyMatch((k) -> k.getFieldKey().equals(fieldKey));
+    }
 
     /** 宿主字段必须声明为抽象基类类型（多态）；退回标量则分页策略又变回一个裸配置项 */
     @Test

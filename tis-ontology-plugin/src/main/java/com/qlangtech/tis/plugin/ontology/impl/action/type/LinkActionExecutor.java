@@ -21,7 +21,6 @@ package com.qlangtech.tis.plugin.ontology.impl.action.type;
 import com.qlangtech.tis.plugin.ds.IDBReservedKeys;
 import com.qlangtech.tis.plugin.ontology.impl.action.rule.CreateLinkRule;
 import com.qlangtech.tis.plugin.ontology.impl.action.rule.DeleteLinkRule;
-import com.qlangtech.tis.plugin.ontology.impl.action.rule.OntologyActionRule;
 import com.qlangtech.tis.plugin.ontology.impl.action.type.LinkActionType.LinkDefinition;
 import com.qlangtech.tis.plugin.ontology.impl.action.type.LinkActionType.TableRef;
 import com.qlangtech.tis.plugin.ontology.impl.linker.Cardinality;
@@ -36,6 +35,10 @@ import java.util.Objects;
 
 /**
  * 把 {@link CreateLinkRule} / {@link DeleteLinkRule} 翻译成对对象表 / 连接表的 DML。
+ *
+ * <p>规则类型分派由 {@code LinkActionType#executeActionRule} 的 {@code AdapterRuleVisitor}
+ * 双分发承担（visit 方法体 → {@link #executeCreate} / {@link #executeDelete}），本类只负责
+ * 按 {@code RelationshipType} 落表。
  *
  * <p>TIS 没有链接实例存储，{@link LinkDefinition} 描述链接的物理形态：
  * <ul>
@@ -61,31 +64,34 @@ final class LinkActionExecutor {
     private LinkActionExecutor() {
     }
 
-    static void execute(LinkDefinition definition, OntologyActionRule rule, Map<String, Object> values) {
+    /**
+     * 创建链接：先校验两个 RID 参数与双向标记，再按 {@code RelationshipType} 落表。
+     */
+    static void executeCreate(LinkDefinition definition, CreateLinkRule rule, Map<String, Object> values) {
         Objects.requireNonNull(definition, "link definition can not be null");
-        String sourceParam = LinkActionType.sourceRidParamName(rule);
-        String targetParam = LinkActionType.targetRidParamName(rule);
-        Object sourceRid = requireParam(values, sourceParam, "源对象");
-        Object targetRid = requireParam(values, targetParam, "目标对象");
+        Object sourceRid = requireParam(values, LinkActionType.sourceRidParamName(rule), "源对象");
+        Object targetRid = requireParam(values, LinkActionType.targetRidParamName(rule), "目标对象");
 
-        if (rule instanceof CreateLinkRule createRule) {
-            rejectBidirectional(createRule.bidirectional);
-            switch (definition.relationshipType()) {
-                case ObjectTypeForeignKeys -> createForeignKeyLink(definition, sourceRid, targetRid);
-                case JoinTableDataset, BackingObjectType -> createJoinLink(definition, sourceRid, targetRid);
-            }
-            return;
+        rejectBidirectional(rule.bidirectional);
+        switch (definition.relationshipType()) {
+            case ObjectTypeForeignKeys -> createForeignKeyLink(definition, sourceRid, targetRid);
+            case JoinTableDataset, BackingObjectType -> createJoinLink(definition, sourceRid, targetRid);
         }
-        if (rule instanceof DeleteLinkRule deleteRule) {
-            rejectBidirectional(deleteRule.deleteBidirectional);
-            switch (definition.relationshipType()) {
-                case ObjectTypeForeignKeys -> deleteForeignKeyLink(definition, sourceRid, targetRid);
-                case JoinTableDataset, BackingObjectType -> deleteJoinLink(definition, sourceRid, targetRid);
-            }
-            return;
+    }
+
+    /**
+     * 删除链接：口径同 {@link #executeCreate}，FK 置 NULL / 连接行 DELETE。
+     */
+    static void executeDelete(LinkDefinition definition, DeleteLinkRule rule, Map<String, Object> values) {
+        Objects.requireNonNull(definition, "link definition can not be null");
+        Object sourceRid = requireParam(values, LinkActionType.sourceRidParamName(rule), "源对象");
+        Object targetRid = requireParam(values, LinkActionType.targetRidParamName(rule), "目标对象");
+
+        rejectBidirectional(rule.deleteBidirectional);
+        switch (definition.relationshipType()) {
+            case ObjectTypeForeignKeys -> deleteForeignKeyLink(definition, sourceRid, targetRid);
+            case JoinTableDataset, BackingObjectType -> deleteJoinLink(definition, sourceRid, targetRid);
         }
-        throw new IllegalStateException("unsupported link rule: "
-                + (rule == null ? "null" : rule.getClass().getName()));
     }
 
     /**

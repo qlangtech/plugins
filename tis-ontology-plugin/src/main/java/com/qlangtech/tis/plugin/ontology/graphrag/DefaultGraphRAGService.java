@@ -81,7 +81,7 @@ public class DefaultGraphRAGService implements GraphRAGService {
     }
 
     @Override
-public RetrievalResult retrieve(String domain, String nlq, RetrievalOptions opts) {
+    public RetrievalResult retrieve(String domain, String nlq, RetrievalOptions opts) {
         if (StringUtils.isBlank(domain) || StringUtils.isBlank(nlq)) {
             return new RetrievalResult("", List.of(), List.of(), List.of());
         }
@@ -325,14 +325,14 @@ public RetrievalResult retrieve(String domain, String nlq, RetrievalOptions opts
         if (opts.maxHops() > 0) {
             try (Transaction tx = db.beginTx()) {
                 Result rs = tx.execute("""
-                        MATCH (seed:ObjectType) WHERE seed.domain = $domain AND seed.name IN $seeds
-                        CALL {
-                            WITH seed
-                            MATCH path = (seed)-[:LINKED_TO*1..%d]-(other:ObjectType {domain: $domain})
-                            RETURN other
-                        }
-                        RETURN DISTINCT other.name AS name
-                        """.formatted(Math.min(opts.maxHops(), 3)),
+                                MATCH (seed:ObjectType) WHERE seed.domain = $domain AND seed.name IN $seeds
+                                CALL {
+                                    WITH seed
+                                    MATCH path = (seed)-[:LINKED_TO*1..%d]-(other:ObjectType {domain: $domain})
+                                    RETURN other
+                                }
+                                RETURN DISTINCT other.name AS name
+                                """.formatted(Math.min(opts.maxHops(), 3)),
                         Map.of("domain", domain, "seeds", new ArrayList<>(seedOts)));
                 while (rs.hasNext()) {
                     String otName = (String) rs.next().get("name");

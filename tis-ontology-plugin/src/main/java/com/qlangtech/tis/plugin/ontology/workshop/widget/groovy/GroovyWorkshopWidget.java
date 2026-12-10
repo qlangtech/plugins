@@ -18,8 +18,6 @@
 package com.qlangtech.tis.plugin.ontology.workshop.widget.groovy;
 
 import com.qlangtech.tis.extension.DescriptorUseableShortComment;
-import com.qlangtech.tis.extension.TISExtension;
-import com.qlangtech.tis.plugin.IdentityName;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
@@ -68,7 +66,7 @@ public class GroovyWorkshopWidget extends WorkshopWidget {
         }
     }
 
-    @TISExtension
+   // @TISExtension
     public static class DftDescriptor extends GroovyWidgetDescriptor {
 
         public DftDescriptor() {

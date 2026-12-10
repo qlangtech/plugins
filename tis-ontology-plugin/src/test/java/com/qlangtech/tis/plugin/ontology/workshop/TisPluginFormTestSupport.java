@@ -64,14 +64,26 @@ public final class TisPluginFormTestSupport {
         return result;
     }
 
-    /** 与 {@code None} 前缀约定对应的关闭子类 */
+    /**
+     * 关闭子类识别：优先 {@code None} 前缀约定（Variable 家族）；没有 None 前缀时
+     * 兜底按关闭态的<b>权威判据</b> —— descriptor 的 {@code displayName == SWITCH_OFF}
+     * （{@code *Off} 后缀家族，如 {@code ConditionalVisibilityOff} / {@code RoutingConfigOff}）。
+     */
     public static Class<?> offSubclassOf(Class<?> base, String pkgPrefix) {
-        for (Class<?> sub : concreteSubclassesOf(base, pkgPrefix)) {
+        List<Class<?>> subs = new ArrayList<>(concreteSubclassesOf(base, pkgPrefix));
+        for (Class<?> sub : subs) {
             if (sub.getSimpleName().startsWith("None")) {
                 return sub;
             }
         }
-        throw new AssertionError(base.getSimpleName() + " 下没有以 None 开头的关闭子类");
+        for (Class<?> sub : subs) {
+            Descriptor<?> desc = descriptorOf(sub);
+            if (desc != null && Descriptor.SWITCH_OFF.equals(desc.getDisplayName())) {
+                return sub;
+            }
+        }
+        throw new AssertionError(base.getSimpleName() + " 下没有 None 前缀、也没有 displayName=="
+                + Descriptor.SWITCH_OFF + " 的关闭子类");
     }
 
     /** sezpoz 索引中 {@code pkgPrefix} 包下的类（已加载，按名字排序，保证失败信息稳定） */

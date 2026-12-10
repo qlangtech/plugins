@@ -16,6 +16,7 @@ import com.qlangtech.tis.plugin.ontology.OntologyFunction;
 import com.qlangtech.tis.plugin.ontology.OntologyObjectType;
 import com.qlangtech.tis.plugin.ontology.OntologyProperty;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
+import com.qlangtech.tis.plugin.ontology.impl.action.DefaultOntologyAction;
 import com.qlangtech.tis.plugin.ontology.impl.function.DefaultOntologyFunction;
 import com.qlangtech.tis.plugin.ontology.workshop.WorkshopModule;
 import com.qlangtech.tis.plugin.ontology.workshop.enums.VariableType;
@@ -203,8 +204,14 @@ public class WidgetOptionHelper {
         }
         try {
             List<IdentityName> options = new ArrayList<>();
+            // 模块尚不存在（AI 向导生成中的新模块 / 新建流程早期）是预期态：新模块的页面
+            // 由向导自身生成，本就无已有页面可选，直接空选项返回，不走 warn 降级
+            WorkshopModule module = WorkshopModule.load(domain, moduleName);
+            if (module == null) {
+                return Collections.emptyList();
+            }
             // 直接走 store：本方法是静态工具，为一次渲染新建一个 service 实例没有意义
-            for (WorkshopPage page : WorkshopModule.load(domain, moduleName).loadAllPage()) {
+            for (WorkshopPage page : module.loadAllPage()) {
                 // 跳过没有 id 的坏数据：单条 item 抛异常会被外层 catch 把整个候选列表降级为空
                 if (StringUtils.isEmpty(page.id)) {
                     continue;
@@ -520,6 +527,28 @@ public class WidgetOptionHelper {
             logger.warn("load ontology actions failed, degrade to empty options", e);
             return Collections.emptyList();
         }
+    }
+
+    /**
+     * {@link #getOntologyActionOptions()} 的 {@link PluginExtraProps.FieldRefConfig} 包装：
+     * 供「触发本体动作」字段（{@code OntologyActionClickAction.actionId}）以
+     * {@code registerSelectOptions(String, FieldRefConfig)} 方式注册 —— 在下拉候选之外
+     * 附带「新增 Action」creator hyperlink，点击后由 creator-router 打开当前本体域的
+     * 新增 Action 向导（hetero 指向 ontology，extraParam {@code ontology-type=Action, create=true}）。
+     *
+     * <p>与 {@link #getOntologyFunctionOptions()} 同构（{@code FieldRefConfig.lazy +
+     * Ontology#createOntologyEntryCreator}）：creator 与选项均<b>惰性</b>构建——descriptor
+     * 构造期（单测直接 new、插件扫描期）零重逻辑，首次 {@code getCreator()} /
+     * {@code getSelectOpts()}（表单元数据下发，运行期）才触发。creatorGetter 宽 catch
+     * 降级为 null（= 无 hyperlink），与 Function 口径一致。
+     */
+    public static PluginExtraProps.FieldRefConfig getOntologyActionEntryOptions() {
+        return PluginExtraProps.FieldRefConfig.lazy(
+                () -> {
+                    return Ontology.createOntologyEntryCreator(Ontology.OntologyEnum.Action //
+                            , DefaultOntologyAction.DefaultDesc.KEY_DISPLAY_NAME_ACTION);
+                },
+                WidgetOptionHelper::getOntologyActionOptions);
     }
 
     /**

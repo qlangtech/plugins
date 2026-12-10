@@ -78,7 +78,7 @@ public class FromParameterValueSource extends ValueSourceConfig {
      */
     @Override
     public List<UDFDesc> getLiteria() {
-        return List.of(new UDFDesc("parameterRef", "${" + this.parameterRef + "}"));
+        return List.of(new UDFDesc("ref", "${" + this.parameterRef + "}"));
     }
 
     @TISExtension

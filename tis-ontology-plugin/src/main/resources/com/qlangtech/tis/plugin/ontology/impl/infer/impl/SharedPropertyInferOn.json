@@ -1,0 +1,10 @@
+{
+  "prompt": {
+    "label": "Shared Property 提示词",
+    "rows": 3,
+    "dftVal": "com.qlangtech.tis.plugin.ontology.impl.infer.OntologyResourceInferenceConfig.sharedPropertyConfig.getPrompt()",
+    "help": "用于LLM推理使用生成Shared Property提示词，可按照需要修改",
+    "style": "codemirror",
+    "mode": "text/markdown"
+  }
+}

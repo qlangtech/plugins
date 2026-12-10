@@ -1,0 +1,7 @@
+{
+  "color": {
+    "label": "颜色",
+    "help": "该扇区使用的固定颜色",
+    "placeholder": "#1890ff"
+  }
+}

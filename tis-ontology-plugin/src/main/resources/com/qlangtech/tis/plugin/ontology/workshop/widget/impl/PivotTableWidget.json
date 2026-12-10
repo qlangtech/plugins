@@ -1,7 +1,71 @@
 {
-  "objectSetVar":    { "help": "选择提供明细数据的对象集变量", "placeholder": "请选择对象集变量" },
-  "rowProperty":     { "help": "选择作为行维度的属性（如地区、部门）", "placeholder": "请选择行维度属性" },
-  "columnProperty":  { "help": "选择作为列维度的属性（如季度、产品线）", "placeholder": "请选择列维度属性" },
-  "measureProperty": { "help": "选择作为度量的数值属性（如销售额、数量）", "placeholder": "请选择度量属性" },
-  "aggregation":     { "help": "度量值的聚合方式", "dftVal": "sum" }
+  "objectSetVar": {
+    "help": "选择提供明细数据的对象集变量",
+    "placeholder": "请选择对象集变量"
+  },
+  "rowProperty": {
+    "help": "选择作为行维度的属性（如地区、部门）",
+    "placeholder": "请选择行维度属性"
+  },
+  "columnProperty": {
+    "help": "选择作为列维度的属性（如季度、产品线）",
+    "placeholder": "请选择列维度属性"
+  },
+  "metrics": {
+    "label": "度量",
+    "help": "配置一个或多个度量（聚合方式 + 参与属性 + 显示标题）；聚合方式为「计数」的度量可留空属性；在表格里可拖拽调整度量顺序"
+  },
+  "selectedFilterVar": {
+    "label": "选中写回变量",
+    "help": "选中单元格 / 行头 / 列头后，把对应分组条件写回该过滤变量，供下游 widget 过滤；留空不启用。再次点击同一选中项可清除过滤",
+    "placeholder": "请选择过滤变量（可选）"
+  },
+  "rowTotals": {
+    "label": "合计行",
+    "help": "在表格底部追加「合计」行；合计值是对全部原始数据重新聚合的结果，不是把列单元格值相加",
+    "dftVal": false
+  },
+  "columnTotals": {
+    "label": "合计列",
+    "help": "在表格右侧追加「合计」列",
+    "dftVal": false
+  },
+  "rowSort": {
+    "label": "行排序",
+    "help": "行维度取值的排序方式；「不排序」保持服务端返回顺序",
+    "dftVal": "none"
+  },
+  "columnSort": {
+    "label": "列排序",
+    "help": "列维度取值的排序方式；「不排序」保持服务端返回顺序",
+    "dftVal": "none"
+  },
+  "tableStyle": {
+    "label": "表格样式",
+    "help": "表格单元格与边框样式：基础 / 描边（默认）/ 斑马纹（隔行浅色背景）",
+    "dftVal": "outlined"
+  },
+  "headerColor": {
+    "label": "表头颜色",
+    "help": "表头背景颜色，留空使用默认",
+    "placeholder": "#1677ff"
+  },
+  "rowGranularity": {
+    "label": "行时间粒度",
+    "help": "行维度为日期/时间戳属性时的分桶粒度（如按月、按周）；留空则按原始值分组"
+  },
+  "rowGranularityUnits": {
+    "label": "行刻度单位数",
+    "help": "一个行刻度包含的粒度单位数（如粒度=周、单位数=2 即双周）",
+    "dftVal": 1
+  },
+  "columnGranularity": {
+    "label": "列时间粒度",
+    "help": "列维度为日期/时间戳属性时的分桶粒度；留空则按原始值分组"
+  },
+  "columnGranularityUnits": {
+    "label": "列刻度单位数",
+    "help": "一个列刻度包含的粒度单位数",
+    "dftVal": 1
+  }
 }

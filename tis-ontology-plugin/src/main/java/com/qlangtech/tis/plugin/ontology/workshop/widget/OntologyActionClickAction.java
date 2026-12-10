@@ -17,11 +17,15 @@
  */
 package com.qlangtech.tis.plugin.ontology.workshop.widget;
 
+import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.WidgetOptionHelper;
+
+import java.util.List;
 
 /**
  * 点击后执行一个本体动作（Ontology Action）。
@@ -66,12 +70,26 @@ public class OntologyActionClickAction extends WidgetClickAction {
     @FormField(ordinal = 3, type = FormFieldType.ENUM)
     public Boolean requiresSelection = false;
 
+    /**
+     * 按钮表 literia 列的摘要：要执行的动作名 + 入参对象集变量。
+     * {@link #confirmBeforeExecute} / {@link #requiresSelection} 是行为开关（默认 false），
+     * 不进摘要。{@link WidgetButtonConfig#getLiteria()} 直接委托到本方法。
+     */
+    @Override
+    public List<UDFDesc> getLiteria() {
+        List<UDFDesc> desc = Lists.newArrayList(new UDFDesc(KEY_ACTION_ID, this.actionId));
+        if (this.selectedObjectsVar != null) {
+            desc.add(new UDFDesc(KEY_SELECTED_OBJECTS_VAR, this.selectedObjectsVar));
+        }
+        return desc;
+    }
+
     @TISExtension
     public static class DefaultDescriptor extends BasicDescriptor {
 
         public DefaultDescriptor() {
             super();
-            this.registerSelectOptions(KEY_ACTION_ID, WidgetOptionHelper::getOntologyActionOptions);
+            this.registerSelectOptions(KEY_ACTION_ID, WidgetOptionHelper.getOntologyActionEntryOptions());
             this.registerSelectOptions(KEY_SELECTED_OBJECTS_VAR, WidgetOptionHelper.getObjectSetVariableOptions());
         }
 

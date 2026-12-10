@@ -24,6 +24,7 @@ import org.apache.commons.lang3.StringUtils;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * 本体上下文检索器 —— Workshop AI 生成服务的 GraphRAG 集成层。
@@ -53,8 +54,23 @@ public class OntologyContextRetriever {
 
     private final GraphRAGService graphRAGService;
 
+    /**
+     * 域图懒就绪守卫（检索前按 domain 调用）。生产装配传
+     * {@code OntologyNeo4jSyncService#ensureDomainGraphPopulated}：增量同步在 Neo4j 启动前
+     * 被 {@code OntologySyncQueue} gate 丢弃，存量域图空需检索前补一次 fullRebuild。
+     * 图非空时守卫零开销直接返回；异常不吞、直接传播。
+     */
+    private final Consumer<String> graphEnsure;
+
+    /** 测试便捷构造：守卫 no-op（既有单测 mock 注入，不触碰 Neo4j 单例） */
     public OntologyContextRetriever(GraphRAGService graphRAGService) {
+        this(graphRAGService, (d) -> {
+        });
+    }
+
+    public OntologyContextRetriever(GraphRAGService graphRAGService, Consumer<String> graphEnsure) {
         this.graphRAGService = Objects.requireNonNull(graphRAGService, "graphRAGService can not be null");
+        this.graphEnsure = Objects.requireNonNull(graphEnsure, "graphEnsure can not be null");
     }
 
     /**
@@ -71,6 +87,9 @@ public class OntologyContextRetriever {
         if (StringUtils.isBlank(requirementDesc)) {
             throw new IllegalArgumentException("requirementDesc can not be blank");
         }
+
+        // 域图懒就绪：图空且 XML 侧有实体 → fullRebuild 一次（守卫异常直接传播 fail fast）
+        this.graphEnsure.accept(ontologyDomainId);
 
         RetrievalResult result = graphRAGService.retrieve(ontologyDomainId, requirementDesc, RETRIEVAL_OPTS);
         if (result == null

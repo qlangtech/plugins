@@ -17,6 +17,7 @@ import org.junit.Assert;
 import org.junit.Test;
 import org.mockito.Mockito;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
@@ -120,5 +121,82 @@ public class TestActionFormDescriptorBuilder {
         } catch (IllegalArgumentException e) {
             // expected
         }
+    }
+
+    /**
+     * 落盘态执行链路（{@code loadDescriptorFromDisk}）：writeToDisk 落盘的产物必须能读回还原，
+     * getId 等于生成类 FQCN；且编译结果按内容哈希缓存 —— 第二次读取返回<b>同一实例</b>
+     * （命中缓存、不再重编译）。落盘位置由 {@code data.dir} 系统属性决定，结束时删测试 domain 目录。
+     */
+    @Test
+    public void testLoadDescriptorFromDiskRoundTripAndCache() throws Exception {
+        final String domain = "test_loaddisk_domain";
+        final String actionName = "temp_load_action";
+        File testDomainDir = null;
+        try {
+            OntologyPluginMeta meta = OntologyPluginMeta.create(Ontology.OntologyEnum.Action, domain)
+                    .setPluginIdVal(actionName);
+            ActionFormDescriptorBuilder.writeToDisk(meta, singleTextParam("newPriority", "新优先级"));
+
+            File formDir = Ontology.OntologyEnum.Action.storeKeyGetter
+                    .getAssistRootDir(domain, Optional.of(ActionFormDescriptorBuilder.KEY_FORM_SUB_DIR));
+            // <domainDir>/action-type/form → 上两层即 domain 目录
+            testDomainDir = formDir.getParentFile().getParentFile();
+
+            String impl = ActionFormDescriptorBuilder.resolveFormClassName(domain, actionName);
+            Descriptor<?> first = ActionFormDescriptorBuilder.loadDescriptorFromDisk(domain, actionName);
+            Assert.assertNotNull("落盘产物必须能读回还原", first);
+            Assert.assertEquals(impl, first.getId());
+            Assert.assertTrue("还原后的 descriptor 字段不能为空",
+                    MapUtils.isNotEmpty(first.getPropertyTypes(false)));
+
+            // 第二次调用命中内容哈希缓存：同一实例（无重编译）
+            Descriptor<?> second = ActionFormDescriptorBuilder.loadDescriptorFromDisk(domain, actionName);
+            Assert.assertSame("第二次读取必须命中缓存返回同一 descriptor 实例", first, second);
+        } finally {
+            org.apache.commons.io.FileUtils.deleteQuietly(testDomainDir);
+        }
+    }
+
+    /**
+     * 产物缺失（存量 Action 未落盘）必须抛 {@link IllegalStateException} 且消息含 groovy 路径 ——
+     * 强一致语义：不回退现场推导，提示重新保存 Action。
+     */
+    @Test
+    public void testLoadFromDiskThrowsWhenArtifactMissing() throws Exception {
+        final String domain = "test_loaddisk_missing_domain";
+        File testDomainDir = null;
+        try {
+            File formDir = Ontology.OntologyEnum.Action.storeKeyGetter
+                    .getAssistRootDir(domain, Optional.of(ActionFormDescriptorBuilder.KEY_FORM_SUB_DIR));
+            // <domainDir>/action-type/form → 上两层即 domain 目录
+            testDomainDir = formDir.getParentFile().getParentFile();
+            org.apache.commons.io.FileUtils.forceMkdir(formDir);
+            try {
+                ActionFormDescriptorBuilder.loadDescriptorFromDisk(domain, "no_such_action");
+                Assert.fail("产物缺失必须抛错（强一致，不回退现场推导）");
+            } catch (IllegalStateException e) {
+                Assert.assertTrue("异常消息须含 groovy 路径: " + e.getMessage(),
+                        e.getMessage().contains("no_such_action.groovy"));
+            }
+        } finally {
+            org.apache.commons.io.FileUtils.deleteQuietly(testDomainDir);
+        }
+    }
+
+    private static ActionParameters singleTextParam(String parameterId, String displayName) {
+        ActionParameterConfig param = new ActionParameterConfig();
+        param.parameterId = parameterId;
+        param.displayName = displayName;
+        param.order = 0;
+        PrimitiveDataType dataType = new PrimitiveDataType();
+        dataType.widgetType = new InputTextWidget();
+        dataType.required = true;
+        param.dataType = dataType;
+
+        ActionParameters params = new ActionParameters();
+        params.parameters = new ArrayList<>();
+        params.parameters.add(param);
+        return params;
     }
 }

@@ -79,6 +79,14 @@ public class Neo4jStoreManager {
         return database;
     }
 
+    /**
+     * 嵌入式 Neo4j 是否已启动。增量同步 gate 用（{@link OntologySyncQueue#enqueue}）：
+     * 本类为懒加载单例，INSTANCE 只在构造完成后赋值（volatile），非 null 即已就绪。
+     */
+    public static boolean isStarted() {
+        return INSTANCE != null;
+    }
+
     private void shutdown() {
         try {
             managementService.shutdown();

@@ -38,8 +38,9 @@ import java.util.Set;
 /**
  * 即时消息通知渠道（如钉钉、企业微信）。
  *
- * <p>通知目标为已配置的告警渠道（{@link AlertChannel} 实例，单选），候选仅列出即时消息类渠道
- * （EndType ∈ DingTalk/WeCom/Lark，含免模板变体），发送时按渠道自身配置投递，
+ * <p>通知目标为已配置的告警渠道（{@link AlertChannel} 实例，多选），候选仅列出即时消息类渠道的
+ * <b>免模板变体</b>（displayName 以 {@link AlertChannel#KEY_DP_CHAN_WITHOUT_TPL} 结尾，即
+ * DingTalk/WeCom/Lark_Chan_WithoutTpl），发送时按渠道自身配置投递，
  * 本类不再感知 IM 平台差异与消息模板内容。
  *
  * @author 百岁 (baisui@qlangtech.com)
@@ -105,10 +106,13 @@ public class ImNotifyChannel extends NotifyChannel {
 
         public DftDescriptor() {
             // 候选/creator 均惰性求值，descriptor 扫描期不触发 params store 加载
+            // 候选实例双重收敛：IM 类渠道（EndType ∈ DingTalk/WeCom/Lark）且为免模板变体
+            // （displayName 以 KEY_DP_CHAN_WITHOUT_TPL 结尾），与 creator 入口同口径
             this.registerSelectOptions(KEY_CHANNEL, PluginExtraProps.FieldRefConfig.lazy(
                     ImNotifyChannel::createChannelCreator,
                     () -> ParamsConfig.getItems(AlertChannel.KEY_CATEGORY, Optional.empty(),
-                            (AlertChannel p) -> IM_CHANNEL_ENDTYPES.contains(p.getEndType()))));
+                            (AlertChannel p) -> IM_CHANNEL_ENDTYPES.contains(p.getEndType()) //
+                                    && p.isWithoutTplVariant())));
         }
 
         @Override

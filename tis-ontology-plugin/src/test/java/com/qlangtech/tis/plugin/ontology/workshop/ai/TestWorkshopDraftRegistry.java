@@ -3,10 +3,14 @@ package com.qlangtech.tis.plugin.ontology.workshop.ai;
 import com.alibaba.citrus.turbine.impl.DefaultContext;
 import com.qlangtech.tis.aiagent.llm.LLMProvider;
 import com.qlangtech.tis.manage.common.Config;
+import com.qlangtech.tis.plugin.ontology.Ontology;
+import com.qlangtech.tis.plugin.ontology.OntologyDomain;
+import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.model.DraftArtifact;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.model.WorkshopDraftItem;
 import com.qlangtech.tis.util.IPluginContext;
 import com.qlangtech.tis.util.PartialSettedPluginContext;
+import com.qlangtech.tis.util.UploadPluginMeta;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -16,6 +20,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * step-22：{@link WorkshopDraftRegistry} 生命周期测试。
@@ -303,5 +308,38 @@ public class TestWorkshopDraftRegistry {
 
         WorkshopDraftRegistry registry = WorkshopDraftRegistry.getOrCreate(DOMAIN, MODULE);
         Assert.assertSame(registry, WorkshopDraftRegistry.findActiveByDomain(DOMAIN));
+    }
+
+    // ──────────────────── 9. worker 上下文携带合成 meta（回归）────────────────────
+    // 真实环境草稿生成两连败链：先 "ActionContext.getContext() can not be null"，绑请求
+    // 上下文也不够 —— creator（WidgetOptionHelper.createVariableCreator）与选项供给
+    // （loadCurrentModuleVariables）都经 OntologyPluginMeta.createPluginMeta() 无参版读
+    // KEY_PLUGIN_META，并要求 meta 携带 domain+workshop（KEY_WORKSHOP）双参数，而向导
+    // Step2 提交的域级 manipulate meta 不带 workshop（模块名本次向导里才确定）。修复后
+    // worker 上下文必须是 GenerateRequest 形状的合成 meta。本用例走生产同款无参入口断言。
+
+    @Test
+    public void testWorkerContextCarriesGenerateMeta() throws Exception {
+        final AtomicReference<String> propagatedDomain = new AtomicReference<>();
+        final AtomicReference<String> propagatedWorkshop = new AtomicReference<>();
+        final AtomicReference<Throwable> workerFailure = new AtomicReference<>();
+        WorkshopAIGenerator assertingGenerator = newStubGenerator(null, () -> {
+            try {
+                OntologyPluginMeta meta = OntologyPluginMeta.createPluginMeta(); // 生产崩溃入口（无参）
+                propagatedDomain.set(meta.getDomain());
+                propagatedWorkshop.set(meta.getDelegate().getExtraParam(OntologyDomain.KEY_WORKSHOP));
+            } catch (Throwable t) {
+                workerFailure.set(t);
+            }
+        }, item(1, WorkshopDraftItem.DraftKind.variable, "v1"));
+
+        WorkshopDraftRegistry registry = WorkshopDraftRegistry.getOrCreate(DOMAIN, MODULE);
+        Assert.assertTrue(registry.startDraft(request(), assertingGenerator, null));
+        awaitComplete(registry);
+
+        Assert.assertNull("worker 内断言不应失败: " + workerFailure.get(), workerFailure.get());
+        Assert.assertFalse("草稿不应失败: " + registry.getErrorMessage(), registry.isFailed());
+        Assert.assertEquals("creator 读到的应是本体域 id", DOMAIN, propagatedDomain.get());
+        Assert.assertEquals("creator 读到的应是模块名", MODULE, propagatedWorkshop.get());
     }
 }

@@ -4,21 +4,14 @@ import com.alibaba.citrus.turbine.Context;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
-import com.alibaba.fastjson.annotation.JSONField;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Sets;
 import com.qlangtech.tis.TIS;
-import com.qlangtech.tis.aiagent.llm.LLMProvider;
 import com.qlangtech.tis.datax.IManipulateStatus;
-import com.qlangtech.tis.datax.job.SSEEventWriter;
-import com.qlangtech.tis.datax.job.SSERunnable;
 import com.qlangtech.tis.extension.Describable;
 import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.IStoreSelfManagement;
-import com.qlangtech.tis.extension.MultiStepsSupportHost;
-import com.qlangtech.tis.extension.MultiStepsSupportHostDescriptor;
-import com.qlangtech.tis.extension.OneStepOfMultiSteps;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.lang.PayloadLink;
 import com.qlangtech.tis.manage.common.IAjaxResult;
@@ -32,18 +25,6 @@ import com.qlangtech.tis.plugin.manipulate.ManipulatePluginCacheRegister;
 import com.qlangtech.tis.plugin.ontology.OntologyDomain;
 import com.qlangtech.tis.plugin.ontology.OntologyDomainManipulate;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.ComponentFactory;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.DraftDependencyValidator;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.GenerateRequest;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.GenerationException;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.WorkshopAIGenerator;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.WorkshopDraftRegistry;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.model.DraftArtifact;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.model.GenerationBatch;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.model.GenerationResult;
-import com.qlangtech.tis.plugin.ontology.workshop.ai.model.WorkshopDraftItem;
-import com.qlangtech.tis.plugin.ontology.workshop.steps.WorkshopAIGeneratePreviewStep;
-import com.qlangtech.tis.plugin.ontology.workshop.steps.WorkshopModuleConfigStep;
 import com.qlangtech.tis.plugin.ontology.workshop.enums.SectionParentType;
 import com.qlangtech.tis.plugin.ontology.workshop.exception.WorkshopFormParserException;
 import com.qlangtech.tis.plugin.ontology.workshop.model.AbstractWorkshopSection;
@@ -63,6 +44,7 @@ import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopPage;
 import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopSection;
 import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopVariable;
 import com.qlangtech.tis.plugin.ontology.workshop.model.page.PageTemplate;
+import com.qlangtech.tis.plugin.ontology.workshop.service.VariableComputationService;
 import com.qlangtech.tis.plugin.ontology.workshop.service.WorkshopModuleService;
 import com.qlangtech.tis.plugin.ontology.workshop.store.AbstractWorkshopEntityStore;
 import com.qlangtech.tis.plugin.ontology.workshop.store.WorkshopOverlayStore;
@@ -75,7 +57,6 @@ import com.qlangtech.tis.plugin.ontology.workshop.widget.CompactDisplayConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.WidgetDisplayConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.WorkshopWidget;
 import com.qlangtech.tis.runtime.module.misc.IControlMsgHandler;
-import com.qlangtech.tis.trigger.util.JsonUtil;
 import com.qlangtech.tis.util.AttrValMap;
 import com.qlangtech.tis.util.DefaultDescriptorsJSON;
 import com.qlangtech.tis.util.DescribableJSON;
@@ -107,9 +88,16 @@ import java.util.stream.Collectors;
 import static com.qlangtech.tis.plugin.ontology.OntologyDomain.getOntologyDomainDir;
 
 /**
- * Workshop Module 聚合根实体
+ * Workshop Module 聚合根实体（普通直建形态）
  * <p>
- * 作为 TIS 插件实现，支持通过 UI 表单配置
+ * 作为 TIS 插件实现，支持通过 UI 表单配置（name / description / stateSavingEnabled /
+ * autoRefreshConfig / routingConfig）。模块与子实体（pages/sections/widgets/variables
+ * /header）的加载、保存、编辑器端点（module-save / module-apply / page-get / page-list
+ * / header-get / header-update / variable_get / variable_list / variable_delete /
+ * variable_compute）全部在本类。
+ * <p>
+ * AI 三步创建向导 + workshop_ai_generate 端点在 {@link WorkshopModuleWithInfer}
+ * （已搁置：其 Descriptor 未注册 @TISExtension，前端「技能」菜单不可见）。
  *
  * @see WorkshopPage
  * @see WorkshopSection
@@ -119,9 +107,8 @@ import static com.qlangtech.tis.plugin.ontology.OntologyDomain.getOntologyDomain
  * @see WorkshopHeader
  */
 @SuppressWarnings("all")
-public final class WorkshopModule extends OntologyDomainManipulate implements IManipulateStatus //
-        , IdentityDesc<JSONObject>, IPluginStore.BeforePluginSaved, IPluginStore.AfterPluginSaved //
-        , MultiStepsSupportHost {
+public class WorkshopModule extends OntologyDomainManipulate implements IManipulateStatus //
+        , IdentityDesc<JSONObject>, IPluginStore.BeforePluginSaved, IPluginStore.AfterPluginSaved {
 
     private static final Logger logger = LoggerFactory.getLogger(WorkshopModule.class);
 
@@ -131,56 +118,6 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
      * 只存计数器、不持有模块实例 —— 失效动作绝不能反过来触发 domain 缓存加载。
      */
     private static final ConcurrentMap<String, Long> WORKSHOP_DATA_GENERATION = new ConcurrentHashMap<>();
-
-    // ==================================================================
-    //  step-22：多步骤宿主（创建向导 = Step1 模块配置 → Step2 AI 提示词 → Step3 预览）
-    // ==================================================================
-
-    /**
-     * 向导步骤实例（最终提交经 {@code Descriptor.visitMultiStepsHost} →
-     * {@code setSteps} 组装；存量 XML 无此字段 —— XStream 读侧容忍缺失）。
-     */
-    private OneStepOfMultiSteps[] _stepsPlugin;
-
-    @Override
-    public void setSteps(OneStepOfMultiSteps[] stepsPlugin) {
-        this._stepsPlugin = Objects.requireNonNull(stepsPlugin, "stepsPlugin can not be null");
-        // visitMultiStepsHost 只组装步骤、不解析宿主自身 @FormField
-        // （MultiStepsHostPluginFormProperties.containProperty=false）—— 宿主字段从这里
-        // 回拷：落盘 XML 形态与存量直读方（module.name 等字段访问）语义都保持不变
-        if (stepsPlugin.length > 0 && stepsPlugin[0] instanceof WorkshopModuleConfigStep step1) {
-            this.name = step1.name;
-            this.description = step1.description;
-            this.stateSavingEnabled = step1.stateSavingEnabled;
-            this.autoRefreshConfig = step1.autoRefreshConfig;
-            this.routingConfig = step1.routingConfig;
-        }
-    }
-
-    /**
-     * {@code MultiStepsHostPluginFormProperties.getInstancePropsJson} 对空步骤直接抛
-     * {@code IllegalStateException} —— 存量实例（XML 里无步骤数据）打开编辑框时由本
-     * getter 现场<b>合成</b> Step1 视图兜底（读侧适配，不落盘、不写回）。合成步骤的
-     * {@code processPreSaved} 为空实现，回填渲染安全。
-     *
-     * <p>⚠️ 前端快照 GET 序列化宿主时本方法返回值会进 JSON —— 用
-     * {@code @JSONField(serialize=false)} 屏蔽（活实例/合成视图都不能进 GET 线格式）。
-     */
-    @Override
-    @JSONField(serialize = false)
-    public OneStepOfMultiSteps[] getMultiStepsSavedItems() {
-        if (this._stepsPlugin != null) {
-            return this._stepsPlugin;
-        }
-        // 存量兼容：从宿主存量字段合成 Step1（仅视图）
-        WorkshopModuleConfigStep step1 = new WorkshopModuleConfigStep();
-        step1.name = this.name;
-        step1.description = this.description;
-        step1.stateSavingEnabled = this.stateSavingEnabled;
-        step1.autoRefreshConfig = this.autoRefreshConfig;
-        step1.routingConfig = this.routingConfig;
-        return new OneStepOfMultiSteps[]{step1};
-    }
 
     // 标识属性
     @FormField(identity = true, ordinal = 0, type = FormFieldType.INPUTTEXT, validate = {Validator.require, Validator.identity})
@@ -746,71 +683,13 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
     }
 
     /**
-     * step-22：最终提交的草稿落盘（用户在 Step3 预览页确认后才走到这里）。
-     *
-     * <p>时序（BasicManipuldateProcessor.manipuldateProcess final 链）：先
-     * {@code replaceInStore}（宿主 XML 落盘，内部链路触发 {@link #beforeSaved} 补
-     * domain/id/时间戳）→ 再本钩子 —— 草稿落盘失败时宿主 XML 已在，模块存在但内容
-     * 为空，比「草稿产物孤儿化」更可清理。
-     *
-     * <p>存量实例 meta 编辑 / 非 AI 创建流（注册器不存在）→ 只更新模块配置，直接返回。
-     *
-     * <p>勾选否决：skipIds 过滤批产物 → 按<b>选中</b> widget 重建默认页（原页含被否决
-     * widget，且 sectionId/sortOrder 依赖 widget 清单，重建比过滤干净）→ 原签名
-     * {@code ComponentFactory.persist}（page replaceAll + section 差集删除语义自动保持）。
+     * 常驻 manipulate 插件：内存缓存注册器维护必须保留（AI 向导草稿落盘在
+     * {@link WorkshopModuleWithInfer#afterManipuldateProcess}，先 super 再追加）。
      */
     @Override
     protected void afterManipuldateProcess(IPluginContext pluginContext, Optional<Context> context,
                                            com.qlangtech.tis.plugin.ds.manipulate.ManipulateItemsProcessor itemsProcessor) {
-        // 1. 宿主是常驻 manipulate 插件：内存缓存注册器维护必须保留
         super.afterManipuldateProcess(pluginContext, context, itemsProcessor);
-
-        if (this._stepsPlugin == null || this._stepsPlugin.length <= 0) {
-            return; // 存量实例（合成步骤）—— meta 编辑
-        }
-        WorkshopModuleConfigStep step1 //
-                = (WorkshopModuleConfigStep) this._stepsPlugin[OneStepOfMultiSteps.Step.Step1.getStepIndex()];
-        OntologyPluginMeta meta = OntologyPluginMeta.createPluginMeta(itemsProcessor.getPluginMeta());
-        WorkshopDraftRegistry registry = WorkshopDraftRegistry.get(meta.getDomain(), step1.name, false);
-        if (registry == null) {
-            // 非 AI 创建流（如手工创建只填配置直接提交）—— 无草稿可落
-            logger.info("workshop module [{}] saved without draft registry (manual path)", step1.name);
-            return;
-        }
-        DraftArtifact artifact = registry.getArtifact();
-        if (artifact == null) {
-            throw new IllegalStateException("模块 [" + step1.name + "] 的草稿尚未生成完成，"
-                    + "请回「AI 生成」步骤重新执行后再提交");
-        }
-        WorkshopAIGeneratePreviewStep step3 //
-                = (WorkshopAIGeneratePreviewStep) this._stepsPlugin[OneStepOfMultiSteps.Step.Step3.getStepIndex()];
-        List<WorkshopDraftItem> items = (step3.draftItems == null) ? registry.getItems() : step3.draftItems;
-
-        // 依赖完整性（服务端墙；processPreSaved 已校验一道，这里以最终 selected 集合为准再拦）
-        List<String> violations = DraftDependencyValidator.validate(items);
-        if (!violations.isEmpty()) {
-            throw new IllegalStateException("勾选结果未通过依赖校验：" + String.join("；", violations));
-        }
-
-        GenerationBatch filtered = artifact.filterByAccepted(items);
-        Set<String> acceptedWidgetTypes = filtered.widgets().stream()
-                .map((w) -> w.getClass().getName()).collect(Collectors.toSet());
-        com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopPage rebuiltPage //
-                = new ComponentFactory().buildDefaultPage( //
-                filtered.widgets(), artifact.widgetProfiles().values().stream()
-                        .filter((p) -> acceptedWidgetTypes.contains(p.widgetType()))
-                        .collect(Collectors.toList()));
-
-        // ⚠️ manipuldateProcess 运行在保存请求线程，ThreadLocal IPluginContext 就绪
-        //（noSaveStore → 本方法同步调用），ComponentFactory.persist 直接取
-        List<String> persisted = new ComponentFactory().persist(filtered, rebuiltPage,
-                meta.getDomain(), step1.name, pluginContext, null);
-
-        logger.info("workshop module [{}] AI draft persisted: {} identities, artifacts: {}",
-                step1.name, persisted.size(), artifact.describeSummary());
-
-        // 落盘成功后注销草稿注册器（Infer 同款收尾）
-        registry.dispose();
     }
 
     @Override
@@ -851,13 +730,6 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
      */
     @Override
     public String identityValue() {
-        // 向导创建的实例步骤已组装：以 Step1.name 为准（setSteps 已回拷到 this.name，
-        // 这里再兜一层防御 copy 前被调用）；存量实例走 this.name
-        if (this._stepsPlugin != null && this._stepsPlugin.length > 0 //
-                && this._stepsPlugin[0] instanceof WorkshopModuleConfigStep step1 //
-                && StringUtils.isNotEmpty(step1.name)) {
-            return step1.name;
-        }
         if (this.name == null) {
             throw new IllegalStateException("WorkshopModule name can not be null");
         }
@@ -901,14 +773,6 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
      */
     public static final String KEY_PAGES = "pages";
 
-    /**
-     * workshop_ai_generate：requirementDesc 长度上限（prompt 原料防滥用）
-     */
-    public static final int AI_GENERATE_REQUIREMENT_MAX_LEN = 2000;
-    /**
-     * workshop_ai_generate：SSE 等待上限（分钟）——多轮 LLM 生成的长任务收敛点
-     */
-    public static final int AI_GENERATE_MAX_WAIT_MINUTES = 30;
     /**
      * 快照里的浮层数组键名
      */
@@ -1053,7 +917,7 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
      * <p>
      * 支持的 type 值：get | list | update | delete | module-apply | module-save |
      * page-get | page-list | header-get | header-update |
-     * variable_get | variable_list | variable_delete | workshop_ai_generate
+     * variable_get | variable_list | variable_delete | variable_compute
      * <p>
      * 注意模块族操作（get / list / update / delete / page-* / header-* / module-*）
      * 读模块名的参数键是 {@code name}；变量族操作（variable-*）沿用
@@ -1071,46 +935,14 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
      * </pre>
      *
      * @see com.qlangtech.tis.extension.Descriptor#httpProcess(IControlMsgHandler, IPluginContext, Context)
-     * @see com.qlangtech.tis.plugin.ontology.impl.infer.BasicInfterExecuteDesc 参考模式
      */
     @TISExtension
     public static class DefaultDescriptor extends OntologyDomainManipulate.BasicDesc //
-            implements DescriptorUseableShortComment, MultiStepsSupportHostDescriptor<WorkshopModule> {
+            implements DescriptorUseableShortComment {
 
         @Override
         public String getDisplayName() {
             return "Workshop";
-        }
-
-        // ==============================================================
-        //  step-22：多步骤向导（创建 = 配置 → AI 提示词 → 预览确认）
-        // ==============================================================
-
-        @Override
-        public Class<WorkshopModule> getHostClass() {
-            return WorkshopModule.class;
-        }
-
-        @Override
-        public List<OneStepOfMultiSteps.BasicDesc> getStepDescriptionList() {
-            return List.of(new com.qlangtech.tis.plugin.ontology.workshop.steps.WorkshopModuleConfigStep.Desc() //
-                    , new com.qlangtech.tis.plugin.ontology.workshop.steps.WorkshopAIGeneratePromptStep.Desc() //
-                    , new com.qlangtech.tis.plugin.ontology.workshop.steps.WorkshopAIGeneratePreviewStep.Desc());
-        }
-
-        /**
-         * 整个向导期间每次提交都回传的上下文（stepExecContext）；domain 从 plugin
-         * meta 透传给前端，供 Step3 预览组件构造 SSE / 重跑请求的 query 参数。
-         */
-        @Override
-        public void appendExternalProps(JSONObject multiStepsCfg) {
-            try {
-                OntologyPluginMeta meta = OntologyPluginMeta.createPluginMeta();
-                multiStepsCfg.put(OntologyDomain.NAME_ONTOLOGY_DOMAIN, meta.getDomain());
-            } catch (Exception e) {
-                // meta 缺失（如纯读路径）不阻断 descriptor 渲染
-                logger.debug("appendExternalProps skip: {}", e.getMessage());
-            }
         }
 
         @Override
@@ -1132,7 +964,7 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
          * 按 type 参数分派到 doUpdate / doDelete
          */
         @Override
-        public final void httpProcess(IControlMsgHandler msgHandler,
+        public void httpProcess(IControlMsgHandler msgHandler,
                                       IPluginContext pluginContext,
                                       Context context) throws Exception {
             String type = msgHandler.getString("type");
@@ -1178,8 +1010,8 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
                     case "variable_delete":
                         doVariableDelete(msgHandler, pluginContext, context);
                         break;
-                    case "workshop_ai_generate":
-                        doWorkshopAIGenerate(msgHandler, pluginContext, context);
+                    case "variable_compute":
+                        doVariableCompute(msgHandler, pluginContext, context);
                         break;
                     default:
                        // pluginContext.addErrorMessage(context, );
@@ -2452,7 +2284,9 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
             assertNoDuplicateRouteIds(routeIdByPageId);
         }
 
-        /** @param routeIdByPageId pageId → routeId（可为 null，表示该页没有 URL 标识） */
+        /**
+         * @param routeIdByPageId pageId → routeId（可为 null，表示该页没有 URL 标识）
+         */
         private static void assertNoDuplicateRouteIds(Map<String, String> routeIdByPageId) {
             Set<String> seen = new HashSet<>();
             for (String routeId : routeIdByPageId.values()) {
@@ -2648,172 +2482,6 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
          * 引用校验（被页面 / 浮层 / 页头组件 / 其他变量的配置引用时抛
          * {@code IllegalStateException}，消息里列出全部引用位置，前端删除确认处展示）。
          */
-        // ==================================================================
-        //  workshop_ai_generate（step-20）：Workshop AI 生成端点（SSE 进度推送）
-        // ==================================================================
-
-        /**
-         * Workshop AI 生成：选型 → 逐实例生成 → 落盘（{@code WorkshopAIGenerator.generate}），
-         * 进度经 SSE 推送（{@link BasicInfterExecuteDesc} 同款 {@code getEventStreamWriter} 模式）。
-         *
-         * <p><b>SSE 事件契约（前端对齐用，本 javadoc 即契约）</b>：
-         * <table>
-         *   <tr><th>事件（{@link SSERunnable.SSEEventType}）</th><th>data（JSON）</th><th>时机</th></tr>
-         *   <tr><td>{@code AI_AGNET_PROGRESS}</td>
-         *       <td>{@code {phase, percent, message}}（phase ∈ selection/generate/persist）</td>
-         *       <td>选型逐轮 / 逐实例 / 落盘逐段节点</td></tr>
-         *   <tr><td>{@code AI_AGNET_LLM_CHAT_STATUS}</td>
-         *       <td>{@code {round, toolName, impl}}</td>
-         *       <td>选型 tool 循环每轮（模型在获取组件 schema）</td></tr>
-         *   <tr><td>{@code AI_AGNET_DONE}</td>
-         *       <td>{@link GenerationResult} JSON</td>
-         *       <td>成功结束（createdVariables/createdWidgets/createdActions/createdPages/
-         *       reusedObjectTypes/summary）</td></tr>
-         *   <tr><td>{@code AI_AGNET_ERROR}</td><td>{@code {message}}</td>
-         *       <td>任何失败（消息可读、不泄漏堆栈；含补偿回滚结果）</td></tr>
-         * </table>
-         *
-         * <p>使用方式（前端 URL）：
-         * <pre>
-         * POST /coredefine/corenodemanage.ajax
-         *   ?event_submit_do_description_process=y
-         *   &amp;action=plugin_action
-         *   &amp;impl=com.qlangtech.tis.plugin.ontology.workshop.WorkshopModule
-         *   &amp;type=workshop_ai_generate
-         *   &amp;ontologyDomainId={domainId}
-         *   &amp;name={moduleName}
-         *   &amp;requirementDesc={需求描述}
-         *   [&amp;llmProvider={providerIdentity}]（缺省取第一个 isAvailable() 的实例）
-         * </pre>
-         *
-         * <p>执行模型与 {@code BasicInfterExecuteDesc} 一致：请求线程内同步执行 +
-         * CountDownLatch 等待（无任务队列），等待上限 {@value #AI_GENERATE_MAX_WAIT_MINUTES} 分钟
-         * （多轮 LLM 生成是长任务，超时按 ERROR 事件收敛，不让请求线程无限挂起）。
-         */
-        private void doWorkshopAIGenerate(IControlMsgHandler msgHandler,
-                                          IPluginContext pluginContext,
-                                          Context context) throws Exception {
-            String ontologyDomainId = msgHandler.getString("ontologyDomainId");
-            String moduleName = msgHandler.getString("name");
-            String requirementDesc = msgHandler.getString("requirementDesc");
-            String llmProviderIdentity = msgHandler.getString("llmProvider");
-
-            // 1. 参数校验（长度上限防滥用；requirementDesc 是 prompt 原料）
-            if (StringUtils.isEmpty(ontologyDomainId) || StringUtils.isEmpty(moduleName)
-                    || StringUtils.isEmpty(requirementDesc)) {
-                pluginContext.addErrorMessage(context,
-                        "参数 ontologyDomainId / name / requirementDesc 均不能为空");
-                return;
-            }
-            if (requirementDesc.length() > AI_GENERATE_REQUIREMENT_MAX_LEN) {
-                pluginContext.addErrorMessage(context, "requirementDesc 长度不能超过 "
-                        + AI_GENERATE_REQUIREMENT_MAX_LEN + " 字符");
-                return;
-            }
-
-            // 2. LLM Provider 选取：请求参数 llmProvider → load；缺省 → loadAll 后取第一个
-            //    isAvailable() 的；无可用 → 明确错误
-            final LLMProvider provider;
-            if (WorkshopAIGenerator.TEST_GENERATOR_HOOK.get() != null) {
-                // 测试钩子场景：打桩 generator 自带 provider mock，跳过真实选取
-                provider = null;
-            } else if (StringUtils.isNotEmpty(llmProviderIdentity)) {
-                provider = LLMProvider.load(pluginContext, llmProviderIdentity);
-            } else {
-                provider = LLMProvider.loadAll(pluginContext.getLoginUser()).stream()
-                        .filter(LLMProvider::isAvailable)
-                        .findFirst()
-                        .orElse(null);
-                if (provider == null) {
-                    pluginContext.addErrorMessage(context,
-                            "当前无可用的 LLM Provider 实例，请先在系统设置中配置并启用一个 LLM Provider");
-                    return;
-                }
-            }
-
-            // 3. SSE 通道（BasicInfterExecuteDesc 同款）
-            SSEEventWriter sseWriter = msgHandler.getEventStreamWriter();
-            java.util.concurrent.CountDownLatch doneSignal = new java.util.concurrent.CountDownLatch(1);
-            java.util.concurrent.atomic.AtomicReference<GenerationException> failure //
-                    = new java.util.concurrent.atomic.AtomicReference<>();
-
-            WorkshopAIGenerator generator = WorkshopAIGenerator.newAIWorkshopGenerator(provider);
-            GenerateRequest request = new GenerateRequest(ontologyDomainId, moduleName,
-                    requirementDesc, llmProviderIdentity);
-
-            // 4. 请求线程内同步执行（无任务队列），ProgressCallback → SSE 事件透传。
-            //    ⚠️ 请求线程的 IPluginContext ThreadLocal 不会跟随 supplyAsync 的新线程，
-            //    先捕获再在新线程铺底（落盘链 / SELECTABLE 取数硬依赖线程上下文）
-            final IPluginContext capturedContext = IPluginContext.getThreadLocalInstance();
-            java.util.concurrent.CompletableFuture<GenerationResult> future //
-                    = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
-                IPluginContext.setPluginContext(capturedContext);
-                try {
-                    return generator.generate(request, (percent, message) -> {
-                        try {
-                            sseWriter.writeSSEEvent(SSERunnable.SSEEventType.AI_AGNET_PROGRESS,
-                                    JsonUtil.toString(new JSONObject(Map.of(
-                                            "phase", aiPhaseOf(message), "percent", percent,
-                                            "message", message)), false));
-                        } catch (Exception e) {
-                            logger.warn("write SSE progress failed: {}", e.getMessage());
-                        }
-                    });
-                } finally {
-                    IPluginContext.setPluginContext(null);
-                }
-            });
-
-            future.whenComplete((result, error) -> {
-                try {
-                    if (error != null) {
-                        Throwable cause = (error instanceof GenerationException ge)
-                                ? ge : (error.getCause() instanceof GenerationException ge2
-                                ? ge2 : error);
-                        String message = (cause instanceof GenerationException generationException)
-                                ? generationException.getMessage()
-                                : "生成失败: " + cause.getMessage();
-                        failure.set(new GenerationException(message,
-                                cause instanceof GenerationException ? cause : null));
-                        sseWriter.writeSSEEvent(SSERunnable.SSEEventType.AI_AGNET_ERROR,
-                                JsonUtil.toString(new JSONObject(Map.of("message", message)), false));
-                    } else {
-                        sseWriter.writeSSEEvent(SSERunnable.SSEEventType.AI_AGNET_DONE,
-                                JsonUtil.toString(result, false));
-                    }
-                } catch (Exception e) {
-                    logger.warn("write SSE terminal event failed: {}", e.getMessage());
-                } finally {
-                    doneSignal.countDown();
-                }
-            });
-
-            if (!doneSignal.await(AI_GENERATE_MAX_WAIT_MINUTES, java.util.concurrent.TimeUnit.MINUTES)) {
-                future.cancel(true);
-                sseWriter.writeSSEEvent(SSERunnable.SSEEventType.AI_AGNET_ERROR,
-                        JsonUtil.toString(new JSONObject(Map.of("message",
-                                "生成超时（等待上限 " + AI_GENERATE_MAX_WAIT_MINUTES + " 分钟）")), false));
-            }
-        }
-
-        /** 进度消息 → SSE phase 标签（供前端分区渲染） */
-        private static String aiPhaseOf(String message) {
-            if (message.contains("选型")) {
-                return "selection";
-            }
-            if (message.contains("已落盘") || message.contains("已生成页面")) {
-                return "persist";
-            }
-            return "generate";
-        }
-
-        /**
-         * 仅供同包测试注入打桩 generator（null = 恢复真实装配）
-         */
-        static void setTestGeneratorHook(WorkshopAIGenerator generator) {
-            WorkshopAIGenerator.TEST_GENERATOR_HOOK.set(generator);
-        }
-
         private void doVariableDelete(IControlMsgHandler msgHandler,
                                       IPluginContext pluginContext,
                                       Context context) throws Exception {
@@ -2828,6 +2496,74 @@ public final class WorkshopModule extends OntologyDomainManipulate implements IM
             result.put(IAjaxResult.KEY_SUCCESS, true);
             result.put("message", "Workshop Variable 已删除");
             pluginContext.setBizResult(context, result);
+        }
+
+        /**
+         * {@code variable_compute} 请求里上游变量值快照（{@code {变量名: 值}} 的 JSON 串）
+         * 的参数键。与前端 {@code WorkshopVariableApiService#computeValue} 对齐：该键<b>可选</b>，
+         * 无上游依赖的变量（如标量聚合）允许缺省或传空对象。
+         */
+        static final String PARAM_COMPUTE_CONTEXT = "context";
+
+        /**
+         * 计算变量值（type = variable_compute）。
+         *
+         * <p>计算内核在 {@link VariableComputationService}：只服务
+         * {@code isBackendComputed() == true} 的三种定义方式（function /
+         * object-set-aggregation / sql-query），依赖变量的计算与循环依赖判定留在前端——
+         * 请求方把上游依赖当前值折叠成 {@code context}（{@link #PARAM_COMPUTE_CONTEXT}）
+         * 随请求上送，本端点只读 context、不递归计算。
+         *
+         * <p>使用方式（前端 URL）：
+         * <pre>
+         * POST /coredefine/corenodemanage.ajax
+         *   ?event_submit_do_description_process=y
+         *   &amp;action=plugin_action
+         *   &amp;impl=com.qlangtech.tis.plugin.ontology.workshop.WorkshopModule
+         *   &amp;type=variable_compute
+         *   &amp;ontologyDomainId={domainId}
+         *   &amp;workshop={moduleName}
+         *   &amp;variableName={variableName}
+         *   [&amp;context={变量名: 值, ...}]
+         * </pre>
+         *
+         * <p>响应：{@code bizresult.value} = 计算结果（JSON 安全标量，聚合空集时为 null）。
+         * 定义方式不受支持 / 变量不存在 / 脚本执行失败时按异常收敛（success=false +
+         * errormsg，前端 {@code VariableService.computeBackend} 的调用方在 promise error
+         * 侧拿到）。
+         */
+        private void doVariableCompute(IControlMsgHandler msgHandler,
+                                       IPluginContext pluginContext,
+                                       Context context) throws Exception {
+            String ontologyDomainId = requireParam(msgHandler, WorkshopVariable.PARAM_ONTOLOGY_DOMAIN_ID);
+            String moduleName = requireParam(msgHandler, WorkshopVariable.PARAM_MODULE_NAME);
+            String variableName = requireParam(msgHandler, WorkshopVariable.PARAM_VARIABLE_NAME);
+            JSONObject computeContext = parseComputeContext(msgHandler.getString(PARAM_COMPUTE_CONTEXT));
+
+            Object value = new VariableComputationService()
+                    .computeValue(ontologyDomainId, moduleName, variableName, computeContext);
+
+            JSONObject result = new JSONObject();
+            result.put(IAjaxResult.KEY_SUCCESS, true);
+            result.put("value", value);
+            pluginContext.setBizResult(context, result);
+        }
+
+        /**
+         * 解析 {@code context} 参数（{@code {变量名: 值}} 的 JSON 串）。缺省 / 空串等价空对象；
+         * 非法 JSON 是调用方契约错误，给出带原文的报错而不是静默当成空映射——那会让
+         * 函数形参全部落 null，错误被推迟到脚本内部才暴露。
+         */
+        private static JSONObject parseComputeContext(String raw) {
+            if (StringUtils.isEmpty(raw)) {
+                return new JSONObject();
+            }
+            try {
+                return JSON.parseObject(raw);
+            } catch (Exception e) {
+                throw new IllegalStateException("param '" + PARAM_COMPUTE_CONTEXT
+                        + "' is not legal JSON: " + raw, e);
+            }
         }
 
         private static String requireParam(IControlMsgHandler msgHandler, String paramName) {

@@ -287,9 +287,9 @@ public class ObjectListWidget extends WorkshopWidget implements IWidgetColumnHos
 
         public DescriptorImpl() {
             super();
-            // 数据源只能是「可查询的」对象集变量（ObjectSet Definition）；
+            // 数据源 = 「可查询的」行集变量：对象集合定义 + 对象集分组（GROUP BY 行集）；
             // 「函数计算 / 外部写入」定义的对象集在 get_data 里会抛 illegal type，不该出现在数据源下拉里。
-            this.registerSelectOptions(KEY_OBJECT_SET_VAR, WidgetOptionHelper.getObjectSetSourceVariableOptions());
+            this.registerSelectOptions(KEY_OBJECT_SET_VAR, WidgetOptionHelper.getTableSourceVariableOptions());
             // 写回载体则允许任意 OBJECT_SET（外部写入型正是「接收选中项」的典型用法）
             this.registerSelectOptions(KEY_ACTIVE_OBJECT_VAR, WidgetOptionHelper.getObjectSetVariableOptions());
 
@@ -339,26 +339,39 @@ public class ObjectListWidget extends WorkshopWidget implements IWidgetColumnHos
                 case "get_data": {
                     JSONObject postContent = pluginContext.getJSONPostContent();
                     List<String> relevantFields = Lists.newArrayList(KEY_OBJECT_SET_VAR, KEY_TITLE_PROPERTY, KEY_CARD_FIELDS);
-                    RelevantFieldsContextAttrValMap<ObjectListWidget> relevantFieldsContextAttrs
-                            = RelevantFieldsContextAttrValMap.createRelevantFieldsContext(paramGetter, context, postContent,
+                    // 两阶段白名单：校验阶段只认 [objectSetVar, titleProperty, cardFields]；
+                    // listSorting / maxObjects / showObjectCount 归**实例化阶段**（见下面
+                    // addToFieldNewInstanceRelevantKeys 调用处注释）。
+                    final RelevantFieldsContextAttrValMap.RelevantFieldKeys relevantKeys =
                             new RelevantFieldsContextAttrValMap.RelevantFieldKeys(KEY_OBJECT_SET_VAR) {
                                 @Override
                                 protected List<String> toFieldValiateRelevantKeysCreator(Descriptor descriptor) {
-                                    // ⚠️ 漏列某个字段 = 它在下面恒为 null，且不报错（见 RelevantFieldsContextAttrValMap 的契约）
+                                    // ⚠️ 漏列某个字段 = 它在下面恒为 null，且不报错（见 RelevantFieldsContextAttrValMap 的契约）。
+                                    // 注意：返回的 list 在 createRelevantFieldsContext 内部即被 apply() 以
+                                    // stream().toList() **快照**，之后再往它 add 是 no-op；实例化阶段的追加
+                                    // 必须走 RelevantFieldKeys#addToFieldNewInstanceRelevantKeys()。
                                     return relevantFields;
                                 }
-                            });
+
+                                @Override
+                                protected List<String> toFieldNewInstanceRelevantKeysCreator() {
+                                    return Lists.newArrayList(KEY_LIST_SORTING, KEY_MAX_OBJECTS, KEY_SHOW_OBJECT_COUNT);
+                                }
+                            };
+                    RelevantFieldsContextAttrValMap<ObjectListWidget> relevantFieldsContextAttrs
+                            = RelevantFieldsContextAttrValMap.createRelevantFieldsContext(paramGetter, context, postContent,
+                            relevantKeys);
 
                     if (!relevantFieldsContextAttrs.validate().isValid()) {
                         return;
                     }
-                    // ⚠️ 必须在 createPluginInstance() 之前追加（getKVTuples() 惰性求值，实例建好后再加等于没加）；
-                    // 放在 validate() 之后是因为 listSorting 带 Validator.require，而存量落盘 XML 里没有
-                    // <maxObjects> 元素 —— 一起参与校验会让老 widget 整体取数失败。二者都有字段级兜底。
-                    relevantFields.add(KEY_LIST_SORTING);
-                    relevantFields.add(KEY_MAX_OBJECTS);
-                    // 只决定「要不要多付一次 count」，不参与校验；缺省 false 与字段初值一致
-                    relevantFields.add(KEY_SHOW_OBJECT_COUNT);
+                    // 实例化阶段追加：必须经 addToFieldNewInstanceRelevantKeys()（往 RelevantFieldKey
+                    // 列表里写，fieldValRequired=false → NonRequiredPropertyType 放宽 require）。
+                    // 此前直接 relevantFields.add(...) 改的是已被 apply() 快照断开的 string list，
+                    // 三个字段从进不了白名单（静默 no-op）。放在实例化阶段而不是校验阶段，是因为
+                    // listSorting 带 Validator.require，而存量落盘 XML 里没有 <maxObjects> 元素 ——
+                    // 一起参与校验会让老 widget 整体取数失败。二者都有字段级兜底。
+                    relevantKeys.addToFieldNewInstanceRelevantKeys();
 
                     ObjectListWidget widget = relevantFieldsContextAttrs.createPluginInstance();
                     ObjectSetVariable objSetVar = widget.getObjectSetVariable();

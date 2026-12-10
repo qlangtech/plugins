@@ -81,8 +81,7 @@ public class ActionParameterConfig implements Describable<ActionParameterConfig>
     @FormField(ordinal = 1, type = FormFieldType.INPUTTEXT, validate = {Validator.require})
     public String displayName;
 
-    @FormField(ordinal = 2, type = FormFieldType.INT_NUMBER, validate = {Validator.require, Validator.integer})
-    public Integer order;
+
     /**
      * 数据类型配置（多态字段）。
      *
@@ -96,6 +95,9 @@ public class ActionParameterConfig implements Describable<ActionParameterConfig>
      */
     @FormField(ordinal = 3, validate = {Validator.require})
     public ActionParameterDataType dataType;
+
+    @FormField(ordinal = 10, type = FormFieldType.INT_NUMBER, validate = {Validator.require, Validator.integer})
+    public Integer order;
 
     /**
      * Groovy 在 Java 关键字之外额外保留的词，parameterId 撞上这些同样不能作字段名。

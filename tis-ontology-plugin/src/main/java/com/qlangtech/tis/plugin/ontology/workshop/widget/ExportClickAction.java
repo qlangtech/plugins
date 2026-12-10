@@ -17,12 +17,16 @@
  */
 package com.qlangtech.tis.plugin.ontology.workshop.widget;
 
+import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.WidgetOptionHelper;
+
+import java.util.List;
 
 /**
  * 点击后把某个对象集变量的当前值导出为文件。
@@ -47,6 +51,16 @@ public class ExportClickAction extends WidgetClickAction {
     /** 导出文件名（不含扩展名）；留空时前端按对象集变量名 + 时间戳生成 */
     @FormField(ordinal = 2,type = FormFieldType.INPUTTEXT)
     public String fileName;
+
+    /**
+     * 摘要：导出来源对象集变量 + 导出格式；{@link #fileName} 留空时前端自动生成，不进摘要。
+     */
+    @Override
+    public List<UDFDesc> getLiteria() {
+        return Lists.newArrayList(
+                new UDFDesc(KEY_OBJECT_SET_VAR, this.objectSetVar),
+                new UDFDesc("format", this.format == null ? null : this.format.name()));
+    }
 
     /** 导出格式；取值固定，硬编码于此（CLAUDE.md 原则二） */
     public enum ExportFormat implements DescriptorUseableShortComment {

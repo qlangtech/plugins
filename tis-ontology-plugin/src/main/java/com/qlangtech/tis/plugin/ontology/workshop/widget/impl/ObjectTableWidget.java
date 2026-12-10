@@ -148,9 +148,10 @@ public class ObjectTableWidget extends WorkshopWidget implements IWidgetColumnHo
 
         public DescriptorImpl() {
             super();
-            // 数据源只能是「可查询的」对象集变量（ObjectSet Definition）；
-            // 「外部写入」定义的对象集是选中行载体，填到这里会在取数时抛 illegal type。
-            this.registerSelectOptions(KEY_OBJECT_SET_VAR, WidgetOptionHelper.getObjectSetSourceVariableOptions());
+            // 数据源 = 「可查询的」行集变量：对象集合定义 + 对象集分组（GROUP BY 行集，
+            // 取数同为明细语义）；「外部写入」定义的对象集是选中行载体，填到这里会在取数时抛 illegal type。
+            // 图表类数据源仍走 getObjectSetSourceVariableOptions（分组行集不可再聚合）。
+            this.registerSelectOptions(KEY_OBJECT_SET_VAR, WidgetOptionHelper.getTableSourceVariableOptions());
             this.registerSelectOptions(KEY_ACTIVE_OBJECT_VAR, WidgetOptionHelper.getObjectSetVariableOptions());
             this.registerSelectOptions(KEY_SELECTED_OBJECTS_VAR, WidgetOptionHelper.getObjectSetVariableOptions());
 
@@ -172,22 +173,40 @@ public class ObjectTableWidget extends WorkshopWidget implements IWidgetColumnHo
                 case "get_data": {
                     JSONObject postContent = pluginContext.getJSONPostContent();
                     List<String> relevantFields = Lists.newArrayList(KEY_OBJECT_SET_VAR, KEY_COLUMS_VAR);
-                    RelevantFieldsContextAttrValMap<ObjectTableWidget> relevantFieldsContextAttrs
-                            = RelevantFieldsContextAttrValMap.createRelevantFieldsContext(paramGetter, context, postContent,
+                    // 两阶段白名单：校验阶段只认 [objectSetVar, columns]；pagenator 归**实例化阶段**
+                    // （见下面 addToFieldNewInstanceRelevantKeys 的调用处注释）。
+                    final RelevantFieldsContextAttrValMap.RelevantFieldKeys relevantKeys =
                             new RelevantFieldsContextAttrValMap.RelevantFieldKeys(KEY_OBJECT_SET_VAR) {
                                 @Override
                                 protected List<String> toFieldValiateRelevantKeysCreator(Descriptor descriptor) {
                                     // ⚠️ 这个白名单是**唯一**决定字段能不能被读到的开关：AdapterPluginFormProperties
                                     // 只放行这里列出的 key，漏掉哪个，那个字段在下面就是 null，且不报错。
-                                    // （本改动之前 pageSize 就不在其中，所以旧的「每页显示条数」对服务端一直是个静默 no-op。）
-                                    return relevantFields;// List.of(KEY_OBJECT_SET_VAR, KEY_COLUMS_VAR, KEY_PAGENATOR);
+                                    // 注意：本方法返回的 list 在 createRelevantFieldsContext 内部即被
+                                    // apply() 以 stream().toList() **快照**，之后（哪怕在 createPluginInstance
+                                    // 之前）再往它 add 都是 no-op —— 实例化阶段的追加必须走
+                                    // RelevantFieldKeys#addToFieldNewInstanceRelevantKeys()。
+                                    return relevantFields;
                                 }
-                            });
+
+                                @Override
+                                protected List<String> toFieldNewInstanceRelevantKeysCreator() {
+                                    return Lists.newArrayList(KEY_PAGENATOR);
+                                }
+                            };
+                    RelevantFieldsContextAttrValMap<ObjectTableWidget> relevantFieldsContextAttrs
+                            = RelevantFieldsContextAttrValMap.createRelevantFieldsContext(paramGetter, context, postContent,
+                            relevantKeys);
 
                     if (!relevantFieldsContextAttrs.validate().isValid()) {
                         return;
                     }
-                    relevantFields.add(KEY_PAGENATOR);
+                    // 实例化阶段追加 pagenator：必须经 addToFieldNewInstanceRelevantKeys()（它往
+                    // RelevantFieldKey 列表里写，fieldValRequired=false → NonRequiredPropertyType
+                    // 放宽 Validator.require）。此前直接 `relevantFields.add(KEY_PAGENATOR)` 改的是
+                    // 已被 apply() 快照断开的 string list，pagenator 从进不了白名单 → widget.pagenator
+                    // 恒为 null → get_data 恒兜底 NoPagenator（totalCount=-1），DefaultPagenator
+                    // 静默失效，前端分页条拿不到总数。表现见 clampPage 的 NO_TOTAL_COUNT 注释。
+                    relevantKeys.addToFieldNewInstanceRelevantKeys();
                     ObjectTableWidget widget = relevantFieldsContextAttrs.createPluginInstance();
                     ObjectSetVariable objSetVar = widget.getObjectSetVariable();
                     List<WidgetColumnConfig> cols = widget.getColumnConfigs();
@@ -250,11 +269,11 @@ public class ObjectTableWidget extends WorkshopWidget implements IWidgetColumnHo
          * {@code property}、非法操作符都直接抛。这条链路的值全由本工程前端生成，出现异常值就是
          * bug；静默跳过等于悄悄放宽过滤，用户看到的是一张"条件明明生效了但没过滤"的表。
          */
-        // ⚠️ 包内可见是**有意的**：ObjectListWidget 在同一包、同一份 get_data 协议，
-        // 共用这段解析（漏一条属性名白名单、把非法方向静默升序，都是不报错的静默失效）。
-        // 同理 parsePage / parseSortOrderAsc / clampPage / applyOrderBy 也是同包公共契约，
-        // 故本类注释在此声明：这几个 static **不要**改成 private，测试也直接按本类寻址。
-        static void applyRuntimeFilters(IControlMsgHandler paramGetter, ObjectSetVariable objSetVar,
+        // ⚠️ 这段解析是跨 Widget 的公共契约：ObjectListWidget 在同一包、PivotDataProcessor 在
+        // impl.pivottable 子包，共用同一份 get_data 协议（漏一条属性名白名单、把非法操作符
+        // 静默跳过，都是不报错的静默失效）。故声明为 public **不要**收回 private / 包内可见，
+        // 测试也直接按本类寻址。
+        public static void applyRuntimeFilters(IControlMsgHandler paramGetter, ObjectSetVariable objSetVar,
                                                 ObjectTypeBinding.DataSourceQueryCriteria criteria) {
             String filtersJson = paramGetter.getString(KEY_FILTERS);
             if (StringUtils.isBlank(filtersJson)) {

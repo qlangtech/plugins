@@ -24,9 +24,11 @@ import com.qlangtech.tis.plugin.ontology.graphrag.RetrievalResult;
 import org.junit.Assert;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * step-06: OntologyContextRetriever 测试（Mock GraphRAGService）。
@@ -164,5 +166,50 @@ public class TestOntologyContextRetriever {
         } catch (MissingOntologyException e) {
             // expected
         }
+    }
+
+    @Test
+    public void testGraphEnsureInvokedBeforeRetrieve() {
+        // 域图懒就绪守卫：参数校验通过后、检索前被调用，且收到 domain id
+        @SuppressWarnings("unchecked")
+        Consumer<String> mockEnsure = Mockito.mock(Consumer.class);
+        GraphRAGService mockService = Mockito.mock(GraphRAGService.class);
+        Mockito.when(mockService.retrieve(Mockito.anyString(), Mockito.anyString(), Mockito.any()))
+                .thenReturn(hitResult());
+
+        OntologyContextRetriever retriever = new OntologyContextRetriever(mockService, mockEnsure);
+        retriever.retrieve("order_domain", "需求描述");
+
+        InOrder inOrder = Mockito.inOrder(mockEnsure, mockService);
+        inOrder.verify(mockEnsure).accept("order_domain");
+        inOrder.verify(mockService).retrieve(Mockito.eq("order_domain"),
+                Mockito.eq("需求描述"), Mockito.any(RetrievalOptions.class));
+
+        // 参数校验未过时守卫不得被触碰（1 参构造的 no-op 守卫由既有用例覆盖）
+        OntologyContextRetriever strictRetriever = new OntologyContextRetriever(mockService, mockEnsure);
+        try {
+            strictRetriever.retrieve("", "需求");
+            Assert.fail("blank domainId 应抛 IllegalArgumentException");
+        } catch (IllegalArgumentException e) {
+            // expected
+        }
+        Mockito.verifyNoMoreInteractions(mockEnsure);
+    }
+
+    @Test
+    public void testGraphEnsureFailurePropagates() {
+        // 守卫异常不吞：直接传播（Neo4j 真坏了 fail fast 暴露真实原因），且不再触碰检索
+        GraphRAGService mockService = Mockito.mock(GraphRAGService.class);
+        OntologyContextRetriever retriever = new OntologyContextRetriever(mockService, (d) -> {
+            throw new IllegalStateException("neo4j broken");
+        });
+
+        try {
+            retriever.retrieve("order_domain", "需求描述");
+            Assert.fail("守卫异常应向上传播");
+        } catch (IllegalStateException e) {
+            Assert.assertEquals("neo4j broken", e.getMessage());
+        }
+        Mockito.verifyNoInteractions(mockService);
     }
 }

@@ -50,7 +50,7 @@ public class LiteralValueSource extends ValueSourceConfig {
 
     @Override
     public List<UDFDesc> getLiteria() {
-        return List.of(new UDFDesc("literalValue", this.literalValue));
+        return List.of(new UDFDesc("literal", this.literalValue));
     }
 
     @TISExtension

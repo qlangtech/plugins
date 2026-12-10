@@ -36,6 +36,8 @@ import com.qlangtech.tis.plugin.ds.manipulate.ManipulateItemsProcessor;
 import com.qlangtech.tis.plugin.ds.manipulate.ManipuldateUtils;
 import com.qlangtech.tis.plugin.ontology.Ontology;
 import com.qlangtech.tis.plugin.ontology.OntologyLinker;
+import com.qlangtech.tis.plugin.ontology.impl.infer.impl.SharedPropertyInferOn;
+import com.qlangtech.tis.plugin.ontology.impl.infer.impl.ValueTypeInferOn;
 import com.qlangtech.tis.plugin.ontology.OntologyObjectType;
 import com.qlangtech.tis.plugin.ontology.OntologyProperty;
 import com.qlangtech.tis.plugin.ontology.OntologyValueType;
@@ -336,8 +338,13 @@ public class InferOntologyFromLLMStep1 extends OneStepOfMultiSteps {
         InferOntologyFromLLMStep2Prompt step2Prompt = new InferOntologyFromLLMStep2Prompt();
 
         step2Prompt.glossaryPrompt = OntologyResourceInferenceConfig.glossary.getPrompt();
-        step2Prompt.valueTypePrompt = OntologyResourceInferenceConfig.valueType.getPrompt();
-        step2Prompt.sharedPropertyPrompt = OntologyResourceInferenceConfig.sharedPropertyConfig.getPrompt();
+
+        ValueTypeInferOn valueTypeInfer = new ValueTypeInferOn();
+        valueTypeInfer.prompt = OntologyResourceInferenceConfig.valueType.getPrompt();
+        step2Prompt.valueTypeInfer = valueTypeInfer;
+        SharedPropertyInferOn sharedPropertyInfer = new SharedPropertyInferOn();
+        sharedPropertyInfer.prompt = OntologyResourceInferenceConfig.sharedPropertyConfig.getPrompt();
+        step2Prompt.sharedPropertyInfer = sharedPropertyInfer;
 
         //  DeserializeOntologyRes.getOntologyResInfer(ontologyName, pluginContext, context, step2Prompt, infer);
 
@@ -458,10 +465,12 @@ public class InferOntologyFromLLMStep1 extends OneStepOfMultiSteps {
             }
 
             if (CollectionUtils.isNotEmpty(lackPkObjTypes)) {
-                msgHandler.addErrorMessage(context,
-                        "对象还未设置主键，完成后继续此操作：" //
+                msgHandler.addFieldError(context,
+                        KEY_FIELD_TARGET_TABLES,
+                        "对象：" //
                                 + lackPkObjTypes.stream() //
-                                .map((obj) -> "'" + obj.getName() + "'").collect(Collectors.joining(",")));
+                                .map(OntologyObjectType::getName).collect(Collectors.joining(",", "'", "'"))
+                                + "还未设置主键，完成后继续此操作：");
                 return false;
             }
 

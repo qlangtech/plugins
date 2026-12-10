@@ -157,13 +157,13 @@ public abstract class WorkshopWidget implements IWorkshopWidget, Serializable, I
      * 不影响表单 / 接口口径）。存量值可能是人读名称（如 {@code Widget 1}），
      * 按「不迁移」策略原样保留。
      */
-    @FormField(type = FormFieldType.INPUTTEXT,ordinal = 0,identity = true,validate = {Validator.require})
+    @FormField(type = FormFieldType.INPUTTEXT, ordinal = 0, identity = true, validate = {Validator.require})
     public String id;
 
     /**
      * Widget 标题（画布与配置面板通用，面向用户展示）
      */
-    @FormField(type = FormFieldType.INPUTTEXT,ordinal = 1,validate = {Validator.require})
+    @FormField(type = FormFieldType.INPUTTEXT, ordinal = 1, validate = {Validator.require})
     public String title;
 
     /**
@@ -179,7 +179,7 @@ public abstract class WorkshopWidget implements IWorkshopWidget, Serializable, I
      * {@code hidden} 由投放区的条件可见性闸门整个不渲染，{@code disabled} 由同一道闸门加
      * {@code inert} + 变暗（{@code widget-visibility-gate.component.ts}）。
      */
-    @FormField(ordinal = 2, validate = {Validator.require})
+    @FormField(ordinal = 999, validate = {Validator.require})
     public ConditionalVisibilityConfig conditionalVisibility = new ConditionalVisibilityOff();
 
     /**

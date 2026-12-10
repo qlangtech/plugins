@@ -66,7 +66,7 @@ import java.util.Map;
  *
  * <p>该约束表达为 {@link #TYPE_DEFINITIONS} 这张映射表，消费方是
  * {@link #supports(VariableType, Descriptor)}（{@code WorkshopVariable} 落盘前校验）
- * 与 {@link #applicableDefinitions(VariableType, List)}（表单侧 {@code subDescEnumFilter}
+ * 与 {@link #applicableDefinitions(List, VariableType)}（表单侧 {@code subDescEnumFilter}
  * 过滤候选 impl，由每个变量类型子类的 descriptor 注入）。
  *
  * <p><b>这不是被删掉的 {@code definitionType} 字段的回归</b>，两者形态根本不同：
@@ -252,7 +252,7 @@ public abstract class VariableDefinitionConfig implements Describable<VariableDe
      * {@code subDescEnumFilter}；作用点是 {@code PropertyType.applicableDescriptors(boolean)}
      * （在表单元数据构建期对本字段的全部候选 impl 应用一段 Groovy 函数）。
      *
-     * <p>注意 Groovy 脚本那一侧请走 {@link #applicableDefinitions(VariableType, List)}：
+     * <p>注意 Groovy 脚本那一侧请走 {@link #applicableDefinitions(List, VariableType)}：
      * 框架下发的是 {@code List<? extends Descriptor>}，本方法的 {@code D} 型参收不了。
      *
      * @param type       当前已选的变量类型；<b>{@code null} 时原样返回全部候选</b>，
@@ -282,18 +282,22 @@ public abstract class VariableDefinitionConfig implements Describable<VariableDe
      * {@code filter} 的元素类型是 {@code D extends BasicDescriptor}，而 Groovy 脚本从框架拿到的
      * 是 {@code List<? extends Descriptor>}（{@code Descriptor} 上并无 {@code BasicDescriptor}
      * 约束），且 {@code filter} 的返回类型要保住元素的静态类型。
-     * 两者<strong>不能</strong>写成同名重载 —— 擦除后都是 {@code (VariableType, List)}，会冲突。
+     * 两者<strong>不能</strong>写成同名重载 —— 擦除后都是 {@code (List, VariableType)}，会冲突。
+     *
+     * <p>候选列表形参固定在<strong>首位</strong>（{@link #supports(VariableType, Descriptor)} 的
+     * 放行口径不变）：与 {@code setDescFilter} 的「desc 恒为第 0 形参」约定对齐——
+     * 先例 {@code OntologyActionRule.descFilter} / {@code OntologyResInfer.descFilter} 皆如此。
      *
      * <p>接线方是 {@code WorkshopVariable.BasicDescriptor} 的构造器：每个变量类型子类把自己的
      * {@link VariableType} 常量烙进脚本，于是「类型 → 可用定义方式」的收敛从
      * <strong>跨步骤的运行时上下文</strong>变成<strong>单类内的静态事实</strong>。
      *
-     * @param type       子类代表的变量类型；为 {@code null} 时原样返回全部候选
      * @param candidates 本字段的全部候选 descriptor（由框架下发）
+     * @param type       子类代表的变量类型；为 {@code null} 时原样返回全部候选
      * @see #supports(VariableType, Descriptor)
      */
     public static List<? extends Descriptor> applicableDefinitions(
-            VariableType type, List<? extends Descriptor> candidates) {
+            List<? extends Descriptor> candidates, VariableType type) {
         if (type == null || candidates == null) {
             return candidates;
         }

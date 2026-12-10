@@ -1,12 +1,18 @@
 package com.qlangtech.tis.plugin.ontology.workshop.ai;
 
+import com.alibaba.citrus.turbine.impl.DefaultContext;
+import com.qlangtech.tis.plugin.ontology.Ontology;
+import com.qlangtech.tis.plugin.ontology.OntologyDomain;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.model.DraftArtifact;
 import com.qlangtech.tis.plugin.ontology.workshop.ai.model.WorkshopDraftItem;
 import com.qlangtech.tis.util.IPluginContext;
+import com.qlangtech.tis.util.UploadPluginMeta;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -232,8 +238,9 @@ public class WorkshopDraftRegistry {
      * 异步启动草稿生成（CAS 通过才真正提交；重复调用是静默 no-op 并返回 false，
      * 与 Infer 口径一致 —— 前端重复点击「生成」不会重复起任务）。
      *
-     * <p>线程上下文：processPreSaved 运行在请求线程，ThreadLocal IPluginContext
-     * 不跟随新线程 —— 捕获后在新线程铺底、finally 清除（端点层 supplyAsync 同款）。
+     * <p>线程上下文：processPreSaved 运行在请求线程，ThreadLocal 不跟随新线程 ——
+     * worker 使用 {@link #contextWithGenerateMeta} 合成的专用上下文（携带 domain+workshop
+     * 合成 meta），其余能力委托请求线程捕获的真实 context；finally 清除。
      *
      * @return true = 本调用启动了任务；false = 已有任务在跑
      */
@@ -246,6 +253,7 @@ public class WorkshopDraftRegistry {
         this.lastGenerator = Objects.requireNonNull(generator, "generator can not be null");
         this.lastActiveAt = System.currentTimeMillis();
         final IPluginContext capturedContext = IPluginContext.getThreadLocalInstance();
+        final IPluginContext workerContext = contextWithGenerateMeta(capturedContext, req);
         this.complete = false;
         this.failed = false;
         this.errorMessage = null;
@@ -253,7 +261,7 @@ public class WorkshopDraftRegistry {
         Future<?> future = draftExecutor.submit(() -> {
             boolean faild = true;
             try {
-                IPluginContext.setPluginContext(capturedContext);
+                IPluginContext.setPluginContext(workerContext);
                 DraftArtifact result = generator.generateDraft(req, (percent, message) -> {
                     if (progressSink != null) {
                         progressSink.accept(message);
@@ -267,7 +275,7 @@ public class WorkshopDraftRegistry {
                 this.errorMessage = (e instanceof GenerationException ge)
                         ? ge.getMessage() : "草稿生成失败: " + e.getMessage();
                 logger.warn("workshop draft [{}] generate failed: {}", registryKey(domainId, moduleName),
-                        this.errorMessage);
+                        this.errorMessage, e);
             } finally {
                 this.runningFuture = null;
                 this.complete = true;
@@ -278,6 +286,41 @@ public class WorkshopDraftRegistry {
         });
         this.runningFuture = future;
         return true;
+    }
+
+    /**
+     * worker 线程专用 IPluginContext：{@code getContext()} 返回携带合成 meta
+     * （domain=请求域 id、workshop=请求模块名）的 {@link DefaultContext}，
+     * 其余方法委托给请求线程捕获的真实 context。
+     *
+     * <p>为什么不用「绑定请求线程的 struts2 ActionContext」：creator
+     * （WidgetOptionHelper.createVariableCreator）与选项供给（loadCurrentModuleVariables）
+     * 都经 {@code OntologyPluginMeta.createPluginMeta()} 无参版读 KEY_PLUGIN_META，并要求
+     * meta 携带 domain + workshop（KEY_WORKSHOP）两个 extraParam——而向导 Step2 提交的
+     * 是域级 manipulate meta，<b>不带 workshop</b>（模块名正是本次向导里才确定的，前端
+     * 无从传入），绑定了也会炸 "workshop can not be empty"。故直接合成 GenerateRequest
+     * 形状的 meta（{@code ComponentFactory.saveVariable} 同款姿势），与 struts2 介质解耦、
+     * 零污染请求上下文。经 citrus 接口泛型存取，不直引 struts2 类（插件模块编译类路径
+     * 无 struts2-core）。
+     */
+    private static IPluginContext contextWithGenerateMeta(IPluginContext delegate, GenerateRequest req) {
+        UploadPluginMeta meta = UploadPluginMeta.create(Ontology.ONTOLOGY)
+                .putExtraParams(OntologyDomain.NAME_ONTOLOGY_DOMAIN, req.ontologyDomainId())
+                .putExtraParams(OntologyDomain.KEY_WORKSHOP, req.moduleName());
+        DefaultContext metaCtx = new DefaultContext();
+        metaCtx.put(UploadPluginMeta.KEY_PLUGIN_META, meta);
+        return (IPluginContext) Proxy.newProxyInstance(IPluginContext.class.getClassLoader(),
+                new Class<?>[]{IPluginContext.class},
+                (proxy, method, args) -> {
+                    if ("getContext".equals(method.getName()) && method.getParameterCount() == 0) {
+                        return metaCtx;
+                    }
+                    try {
+                        return method.invoke(delegate, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
     }
 
     /**

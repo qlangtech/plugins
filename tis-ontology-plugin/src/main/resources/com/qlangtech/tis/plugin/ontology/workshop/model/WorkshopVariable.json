@@ -12,24 +12,22 @@
     "help": "变量何时重新计算值",
     "dftVal": "AUTOMATIC"
   },
-  "lazyLoading": {
-    "label": "懒加载（已废弃）",
-    "help": "已废弃，配置后无任何效果：变量现在一律按需计算 —— 只有被 widget 实际订阅时才会计算值，未被任何 widget 引用的变量不会向后端发起查询",
-    "dftVal": false
-  },
   "interfaceConfig": {
     "label": "界面配置",
-    "help": "变量与外部接口的交互配置；选择「off」表示不对外暴露接口",
-    "dftVal": "off"
+    "help": "变量与外部接口的交互配置；选择「off」表示不对外暴露接口（本期未启用，表单已隐藏）",
+    "dftVal": "off",
+    "disable": true
   },
   "routingConfig": {
     "label": "路由配置",
-    "help": "变量值变化后跳转到本 Workshop 的某个页面；选择「off」表示不跳转",
-    "dftVal": "off"
+    "help": "变量值变化后跳转到本 Workshop 的某个页面；选择「off」表示不跳转（本期未启用，表单已隐藏）",
+    "dftVal": "off",
+    "disable": true
   },
   "stateSavingConfig": {
     "label": "状态保存配置",
-    "help": "变量值的持久化配置；选择「off」表示只保留在当前会话",
-    "dftVal": "off"
+    "help": "变量值的持久化配置；选择「off」表示只保留在当前会话（本期未启用，表单已隐藏）",
+    "dftVal": "off",
+    "disable": true
   }
 }

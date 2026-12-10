@@ -21,6 +21,9 @@ import com.qlangtech.tis.plugin.ontology.OntologySharedProperty;
 import com.qlangtech.tis.plugin.ontology.OntologyValueType;
 import com.qlangtech.tis.plugin.ontology.StreamingJsonOntologyParser;
 import com.qlangtech.tis.plugin.ontology.TargetProperty;
+import com.qlangtech.tis.plugin.ontology.impl.infer.validation.LinkerDataValidator;
+import com.qlangtech.tis.plugin.ontology.impl.infer.validation.MeaningJudge;
+import com.qlangtech.tis.plugin.ontology.impl.infer.validation.ValidationConfig;
 import com.qlangtech.tis.util.IPluginContext;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
@@ -77,6 +80,11 @@ public class DeserializeOntologyRes {
 
     private final JSONObject tablesPayload;
     private final LLMProvider llmProvider;
+    /**
+     * Linker 数据验证开关（issue tis#519），随向导每次保存刷新；volatile ——
+     * Step5 表单加载线程与保存线程都会读写
+     */
+    private volatile ValidationConfig validationConfig = ValidationConfig.DEFAULT;
     private final AtomicInteger idIndex = new AtomicInteger();
     private final SubmissionPublisher<InferenceParse> publisher;
     private final List<String> targetObjectTypes;
@@ -140,6 +148,34 @@ public class DeserializeOntologyRes {
     public static DeserializeOntologyRes getDomainInferResult(String ontologyDomain) {
         return getDomainInferResult(ontologyDomain, true //
                 , (inferManager, res) -> res);
+    }
+
+    public ValidationConfig getValidationConfig() {
+        return this.validationConfig;
+    }
+
+    public void setValidationConfig(ValidationConfig validationConfig) {
+        this.validationConfig = Objects.requireNonNull(validationConfig, "validationConfig can not be null");
+    }
+
+    public LLMProvider getLlmProvider() {
+        return this.llmProvider;
+    }
+
+    /**
+     * 反查 InferenceParse 对应推断出的 OntologyLinker 实例（linkTypesQueue 配对）；
+     * 找不到返回 null。
+     */
+    OntologyLinker getLinkerFor(InferenceParse parse) {
+        if (parse == null) {
+            return null;
+        }
+        for (Pair<OntologyLinker, InferenceParse> pair : linkTypesQueue) {
+            if (pair.getValue() == parse || Objects.equals(pair.getValue().getId(), parse.getId())) {
+                return pair.getKey();
+            }
+        }
+        return null;
     }
 
     public static DeserializeOntologyRes getDomainInferResult(String ontologyDomain, boolean validateNull //
@@ -210,6 +246,8 @@ public class DeserializeOntologyRes {
     public static Future<?> getOntologyResInfer(String domain, IPluginContext pluginContext, Context ctx //
             , InferOntologyFromLLMStep3Prompt step3Prompt, InferOntologyFromLLMStep1 step1) {
         DeserializeOntologyRes ontologyRes = getDeserializeOntologyRes(domain, step1);
+        // 每次保存（含恢复）刷新验证开关——开关改动无需重新注册 domain 即生效
+        ontologyRes.setValidationConfig(ValidationConfig.of(step3Prompt));
         InferBatch batch = InferBatch.LinkTypeBatch;
 
         logger.info("try to start {} infer,object type size:{}，names:{}", batch
@@ -384,8 +422,29 @@ public class DeserializeOntologyRes {
         int createResCount = 0;
         int skipCount = 0;
         OntologyObjectType objectType = null;
+        // autoDeselectWeak 开启时：先对仍无判定的 Linker 候选补验（用户可能没打开过 Step5 表单），
+        // 再把 WEAK 候选并入跳过集（与 skipIds 同语义）。校验故障静默降级——保存不被探针问题阻塞。
+        ValidationConfig config = this.validationConfig;
+        boolean autoDeselectWeak = config.autoDeselectWeak();
+        if (autoDeselectWeak) {
+            try {
+                List<InferenceParse> linkers = getTargetInferenceParseResult(Set.of(Ontology.OntologyEnum.Linker));
+                new LinkerDataValidator(this.ontologyDomain, config //
+                        , MeaningJudge.forLlmProvider(this.llmProvider)) //
+                        .validateAll(linkers, this::getLinkerFor);
+            } catch (Exception e) {
+                logger.warn("create: defensive linker validation failed — autoDeselectWeak degraded to off", e);
+                autoDeselectWeak = false;
+            }
+        }
         for (Pair<OntologyLinker, InferenceParse> linker : linkTypesQueue) {
             if (skipIds.contains(linker.getValue().getId())) {
+                skipCount++;
+                continue;
+            }
+            if (autoDeselectWeak && linker.getValue().getVerdict() == InferenceParse.ValidationVerdict.Weak) {
+                logger.info("create: auto-deselect weak linker candidate:{}, reason:{}",
+                        linker.getValue().getName(), linker.getValue().getVerdictReason());
                 skipCount++;
                 continue;
             }

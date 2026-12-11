@@ -286,7 +286,7 @@ public class TestPipelineExecutorEquivalence {
         modeConfig.setChatBIService(services);
         ExecutionContext ctx = new ExecutionContext("equivalence-domain", nlq, false,
                 retrieval, null, retryConfig(2), validationConfig(), executionConfig(),
-                null, modeConfig, null, trace, "reqId-fixed");
+                null, modeConfig, null, trace, "reqId-fixed", false);
         ChatBIResult result = modeConfig.execute(ctx);
         return new PathOutcome(result.error(), result.sql(), result.getFailureKind(), renderTrace(trace));
     }

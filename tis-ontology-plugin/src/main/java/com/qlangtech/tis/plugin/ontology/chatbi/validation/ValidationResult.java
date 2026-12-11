@@ -17,12 +17,16 @@
  */
 package com.qlangtech.tis.plugin.ontology.chatbi.validation;
 
+import com.qlangtech.tis.plugin.ontology.chatbi.ChatBIResult;
 import org.apache.commons.collections.CollectionUtils;
 
 import java.util.List;
 
 /**
  * SQL 校验结果。
+ * <p>
+ * 07a 扩展：新增 {@link #failureKind} 类型化判别（各校验器失败时设置）——
+ * 替换 {@code reason().contains("keyword")} 的脆弱字符串匹配，升级矩阵不再解析错误文本。
  *
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/6/2
@@ -33,12 +37,20 @@ public class ValidationResult {
     private final String reason;
     private final List<String> issues;
     private final Exception exception;
+    /** 失败分类（07a §3.6.1），校验器失败时设置；成功/未设置为 NONE */
+    private final ChatBIResult.FailureKind failureKind;
 
     public ValidationResult(boolean valid, String reason, Exception exception, List<String> issues) {
+        this(valid, reason, exception, issues, ChatBIResult.FailureKind.NONE);
+    }
+
+    public ValidationResult(boolean valid, String reason, Exception exception, List<String> issues,
+                            ChatBIResult.FailureKind failureKind) {
         this.valid = valid;
         this.reason = reason;
         this.issues = issues;
         this.exception = exception;
+        this.failureKind = failureKind;
     }
 
     public ValidationResult(boolean valid, String reason, List<String> issues) {
@@ -69,6 +81,11 @@ public class ValidationResult {
         return exception;
     }
 
+    /** 失败分类（校验器失败时设置，NONE = 成功或未分类） */
+    public ChatBIResult.FailureKind getFailureKind() {
+        return failureKind;
+    }
+
     public static ValidationResult ok() {
         return new ValidationResult(true, null, List.of());
     }
@@ -83,5 +100,13 @@ public class ValidationResult {
 
     public static ValidationResult fail(String reason, List<String> issues) {
         return new ValidationResult(false, reason, issues);
+    }
+
+    /**
+     * 带失败分类的 fail：各校验器在失败出口声明 {@link ChatBIResult.FailureKind}，
+     * 升级矩阵据此判定（07a §3.6.1），不解析 reason 自由文本。
+     */
+    public static ValidationResult fail(String reason, List<String> issues, ChatBIResult.FailureKind failureKind) {
+        return new ValidationResult(false, reason, null, issues, failureKind);
     }
 }

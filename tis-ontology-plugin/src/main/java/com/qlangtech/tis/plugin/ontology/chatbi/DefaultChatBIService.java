@@ -2,18 +2,15 @@
  * Licensed to the Apache Software Foundation (ASF) under one
  * or more contributor license agreements.  See the NOTICE file
  * distributed with this work for additional information
- * regarding copyright ownership.  The ASF licenses this file
- * to you under the Apache License, Version 2.0 (the
- * "License"); you may not use this file except in compliance
- * with the License.  You may obtain a copy of the License at
+ * regarding copyright ownership.  The ASF licenses this file to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance with the License. You may obtain a copy of the
+ * License at
  * <p>
  * http://www.apache.org/licenses/LICENSE-2.0
  * <p>
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations under the License.
  */
 package com.qlangtech.tis.plugin.ontology.chatbi;
 
@@ -25,18 +22,12 @@ import com.qlangtech.tis.datax.TimeFormat;
 import com.qlangtech.tis.plugin.ds.DataSourceFactory;
 import com.qlangtech.tis.plugin.ontology.Ontology;
 import com.qlangtech.tis.plugin.ontology.OntologyObjectType;
-import com.qlangtech.tis.plugin.ontology.chatbi.prompt.PromptBuilder;
-import com.qlangtech.tis.plugin.ontology.chatbi.trace.TraceWriter;
-import com.qlangtech.tis.plugin.ontology.chatbi.validation.AstValidator;
-import com.qlangtech.tis.plugin.ontology.chatbi.validation.ExplainValidator;
-import com.qlangtech.tis.plugin.ontology.chatbi.validation.KeywordWhitelistValidator;
-import com.qlangtech.tis.plugin.ontology.chatbi.validation.ValidationResult;
+import com.qlangtech.tis.plugin.ontology.chatbi.execute.PipelineChatBIExecutor;
 import com.qlangtech.tis.plugin.ontology.graphrag.DefaultGraphRAGService;
 import com.qlangtech.tis.plugin.ontology.graphrag.GraphRAGService;
 import com.qlangtech.tis.plugin.ontology.graphrag.LinkerInfo;
 import com.qlangtech.tis.plugin.ontology.graphrag.RetrievalResult;
 import org.apache.commons.compress.utils.Lists;
-import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,25 +41,27 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * ChatBI 服务默认实现（§5 T5：重试编排）。
+ * ChatBI 服务编排者（07a §3.10 重构后形态）。
  * <p>
- * 流水线：检索 → 拼装 Prompt → LLM 调用 → 静态校验 → EXPLAIN 校验（可选）→ 执行（可选）。
+ * 职责收敛为：reqId 生成 → Step1 检索（含空结果短路 fail）→ 组装 {@link ExecutionContext}
+ * → {@code executionModeConfig.execute(ctx)} 多态分派（无 mode switch）。
+ * 原 Step2~6（prompt 组装 → 重试循环 → 执行）已迁入
+ * {@link PipelineChatBIExecutor}（行为逐字节不变，M1 验收标准是 trace 黄金文件等价）。
  * <p>
  * 每个 ontology 域对应一个独立实例，由 {@link com.qlangtech.tis.plugin.ontology.EnableChatBI} 持有并懒加载。
  *
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/6/2
  */
-public class DefaultChatBIService implements ChatBIService {
+public class DefaultChatBIService implements ChatBIService, PipelineChatBIExecutor.PipelineServices {
 
     private static final Logger logger = LoggerFactory.getLogger(DefaultChatBIService.class);
 
-//    private static final DateTimeFormatter DATETIME_FORMATTER =
-//            DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
-
     private final GraphRAGService graphRAGService = DefaultGraphRAGService.getInstance();
-    private final KeywordWhitelistValidator keywordValidator = new KeywordWhitelistValidator();
-    private final AstValidator astValidator = new AstValidator();
+    private final com.qlangtech.tis.plugin.ontology.chatbi.validation.KeywordWhitelistValidator keywordValidator
+            = new com.qlangtech.tis.plugin.ontology.chatbi.validation.KeywordWhitelistValidator();
+    private final com.qlangtech.tis.plugin.ontology.chatbi.validation.AstValidator astValidator
+            = new com.qlangtech.tis.plugin.ontology.chatbi.validation.AstValidator();
 
     private LLMProvider llmProvider;
 
@@ -77,6 +70,11 @@ public class DefaultChatBIService implements ChatBIService {
     private com.qlangtech.tis.plugin.ontology.chatbi.config.ValidationConfig validationConfig;
     private com.qlangtech.tis.plugin.ontology.chatbi.config.ExecutionConfig executionConfig;
     private com.qlangtech.tis.plugin.ontology.chatbi.config.RetrievalConfig retrievalConfig;
+
+    /**
+     * 执行模式配置（07a §3.2，M1 起必填；EnableChatBI 组装时注入并回填服务引用）
+     */
+    private com.qlangtech.tis.plugin.ontology.chatbi.config.PipelineModeConfig executionModeConfig;
 
     public DefaultChatBIService() {
     }
@@ -95,6 +93,15 @@ public class DefaultChatBIService implements ChatBIService {
         this.retrievalConfig = Objects.requireNonNull(retrievalConfig, "retrievalConfig can not be null");
     }
 
+    /**
+     * 注入执行模式配置（07a §3.2）：M1 由 EnableChatBI 组装
+     * {@code createDefaultExecutionModeConfig()} 后回填；测试可直接注入脚本化实例。
+     */
+    public void setExecutionModeConfig(com.qlangtech.tis.plugin.ontology.chatbi.config.PipelineModeConfig executionModeConfig) {
+        this.executionModeConfig = Objects.requireNonNull(executionModeConfig, "executionModeConfig can not be null");
+        // 装配期回填宿主服务引用（config 子类一行委托执行器）
+        this.executionModeConfig.setChatBIService(this);
+    }
 
     @Override
     public ChatBIResult ask(String domain, String nlq, boolean forceQueryExecute, java.util.function.Consumer<TraceStep> stepCallback) {
@@ -104,13 +111,13 @@ public class DefaultChatBIService implements ChatBIService {
         }
 
         // 请求 ID：yyyyMMddHHmmss-{uuid32}，贯穿整个流水线，用作 trace 文件名
-        String createTime = TimeFormat.yyyyMMddHHmmss.format(new Date());// LocalDateTime.now().format(DATETIME_FORMATTER);
+        String createTime = TimeFormat.yyyyMMddHHmmss.format(new Date());
         String reqId = createTime + "-" + UUID.randomUUID().toString().replace("-", "");
 
         List<TraceStep> trace = new ArrayList<>();
 
         try {
-            // Step 1: 检索
+            // Step 1: 检索（编排者统一执行，两种模式共享同一次检索结果——升级路径不重复检索的钱）
             long t1 = System.currentTimeMillis();
             com.qlangtech.tis.plugin.ontology.graphrag.RetrievalOptions retrievalOptions =
                     retrievalConfig != null ? retrievalConfig.toRetrievalOptions()
@@ -128,140 +135,57 @@ public class DefaultChatBIService implements ChatBIService {
 
             if (retrievalResult.objectTypes().isEmpty()) {
                 String error = "No relevant ontology found for query: " + nlq;
-                TraceStep errStep = TraceStep.error("retrieve", error, null);
+                TraceStep errStep = TraceStep.error(ChatBIConstants.STEP_RETRIEVE, error, null);
                 trace.add(errStep);
                 stepCallback.accept(errStep);
-                TraceWriter.writeTrace(domain, nlq, trace, reqId);
-                return ChatBIResult.fail(error, trace, reqId);
+                com.qlangtech.tis.plugin.ontology.chatbi.trace.TraceWriter.writeTrace(domain, nlq, trace, reqId);
+                // RETRIEVE_EMPTY：无 grounding，升级也无原料（07a §3.6.1 不升级）
+                return ChatBIResult.fail(error, trace, reqId, null,
+                        ChatBIResult.MODE_PIPELINE, false, 0, ChatBIResult.FailureKind.RETRIEVE_EMPTY);
             }
 
-            // Step 2: 拼装 Prompt
-            String graphragContext = retrievalResult.promptContext();
-            List<String> systemPrompt = PromptBuilder.buildSystemPrompt(graphragContext);
-            UserPrompt userPrompt = PromptBuilder.buildInitialPrompt(nlq, graphragContext);
-            int tokens = PromptBuilder.estimateTokens(systemPrompt.get(0) + userPrompt.getPrompt());
-            TraceStep promptStep = TraceStep.prompt(tokens, systemPrompt.get(0), userPrompt.getPrompt());
-            trace.add(promptStep);
-            stepCallback.accept(promptStep);
+            // 组装请求上下文 + 多态分派（无 mode switch，07a D7）
+            ExecutionContext ctx = new ExecutionContext(domain, nlq, forceQueryExecute,
+                    retrievalResult, this.llmProvider, this.retryConfig, this.validationConfig,
+                    this.executionConfig, this.retrievalConfig, this.executionModeConfig,
+                    stepCallback, trace, reqId);
 
-            // Step 3-5: LLM 调用 + 校验 + 重试循环
-            String candidateSql = null;
-            ValidationResult validationResult = null;
-            int attempt = 0;
-            int maxRetry = retryConfig != null ? retryConfig.getMaxRetry() : 2;
-            boolean enableExplain = validationConfig != null && validationConfig.isEnableExplain();
+            ChatBIResult result = Objects.requireNonNull(this.executionModeConfig,
+                            "executionModeConfig can not be null, shall be wired by EnableChatBI.getChatBIService()")
+                    .execute(ctx);
 
-            while (attempt <= maxRetry) {
-                attempt++;
-
-                // Step 3: LLM 调用
-                long t3 = System.currentTimeMillis();
-                LLMProvider.LLMResponse llmResponse = invokeLLM(domain, userPrompt, systemPrompt);
-                long t4 = System.currentTimeMillis();
-
-                if (!llmResponse.isSuccess()) {
-                    String error = "LLM invocation failed: " + llmResponse.getErrorMessage();
-                    TraceStep llmErrStep = TraceStep.error("llm", error, null);
-                    trace.add(llmErrStep);
-                    stepCallback.accept(llmErrStep);
-                    TraceWriter.writeTrace(domain, nlq, trace, reqId);
-                    return ChatBIResult.fail(error, trace, reqId);
-                }
-
-                TraceStep llmStep = TraceStep.llm(llmResponse.getModel(), llmResponse.getPromptTokens(),
-                        llmResponse.getCompletionTokens(), llmResponse.getContent(), t4 - t3);
-                trace.add(llmStep);
-                stepCallback.accept(llmStep);
-
-                // 提取 SQL
-                candidateSql = PromptBuilder.extractSqlFromCodeBlock(llmResponse.getContent());
-                if (candidateSql.isBlank()) {
-                    String error = "Failed to extract SQL from LLM response";
-                    TraceStep extractErrStep = TraceStep.error("extract", error, null);
-                    trace.add(extractErrStep);
-                    stepCallback.accept(extractErrStep);
-                    TraceWriter.writeTrace(domain, nlq, trace, reqId);
-                    return ChatBIResult.fail(error, trace, reqId);
-                }
-                TraceStep extractStep = TraceStep.extract(candidateSql);
-                trace.add(extractStep);
-                stepCallback.accept(extractStep);
-
-                // Step 4: 静态校验
-                validationResult = validateSql(domain, candidateSql, retrievalResult, enableExplain);
-                JSONObject issues = new JSONObject();
-                issues.put("issues", validationResult.issues());
-                Exception exp = null;
-                if ((exp = validationResult.exception()) != null) {
-                    Throwable cause = exp.getCause();
-                    issues.put("exception", ExceptionUtils.getStackTrace(cause != null ? cause : exp));
-                }
-                TraceStep validateStep = TraceStep.validate(validationResult.valid(), validationResult.reason(), issues);
-                trace.add(validateStep);
-                stepCallback.accept(validateStep);
-
-                if (validationResult.valid()) {
-                    break; // 校验通过，退出循环
-                }
-
-                // 校验失败：检查是否为关键字白名单失败（不重试）
-                if (validationResult.reason() != null && validationResult.reason().contains("keyword")) {
-                    logger.warn("Keyword whitelist validation failed (no retry): {}", validationResult.reason());
-                    TraceWriter.writeTrace(domain, nlq, trace, reqId);
-                    return ChatBIResult.fail(validationResult.reasonAndIssue(), trace, reqId, validationResult.exception());
-                }
-
-                // 其它失败：重试
-                if (attempt <= maxRetry) {
-                    logger.info("Validation failed (attempt {}), retrying with error feedback", attempt);
-                    userPrompt = PromptBuilder.buildRetryPrompt(nlq, retrievalResult.promptContext(),
-                            candidateSql, validationResult.reasonAndIssue());
-                } else {
-                    logger.warn("Max retry reached, validation still failed");
-                }
-            }
-
-            // Step 6: 执行（可选）
-            QueryResult queryResult = null;
-            boolean executeQuery = executionConfig == null || executionConfig.isExecuteQuery();
-            if (Objects.requireNonNull(validationResult, "validationResult can not be null").valid() && executeQuery) {
-                long t5 = System.currentTimeMillis();
-                queryResult = executeQuery(domain, retrievalResult, candidateSql);
-                long t6 = System.currentTimeMillis();
-                TraceStep execStep = TraceStep.execute(queryResult.rowCount(), t6 - t5);
-                trace.add(execStep);
-                stepCallback.accept(execStep);
-            }
-
-            // 写入 trace
-            TraceWriter.writeTrace(domain, nlq, trace, reqId);
-
-            if (validationResult.valid()) {
-                return ChatBIResult.success(candidateSql, queryResult, trace, reqId);
-            } else {
-                return ChatBIResult.fail(validationResult.reasonAndIssue(), trace, reqId, validationResult.exception());
-            }
+            // 写入 trace（执行器不感知 jsonl 落盘细节，编排者统一收口）
+            com.qlangtech.tis.plugin.ontology.chatbi.trace.TraceWriter.writeTrace(domain, nlq, trace, reqId);
+            return result;
 
         } catch (Exception e) {
             logger.error("ChatBI ask failed", e);
-            TraceStep exceptionStep = TraceStep.error("exception", e.getMessage(), e);
+            TraceStep exceptionStep = TraceStep.error(ChatBIConstants.STEP_EXCEPTION, e.getMessage(), e);
             trace.add(exceptionStep);
             stepCallback.accept(exceptionStep);
-            TraceWriter.writeTrace(domain, nlq, trace, reqId);
-            return ChatBIResult.fail("Internal error: " + e.getMessage(), trace, reqId);
+            com.qlangtech.tis.plugin.ontology.chatbi.trace.TraceWriter.writeTrace(domain, nlq, trace, reqId);
+            return ChatBIResult.fail("Internal error: " + e.getMessage(), trace, reqId, null,
+                    ChatBIResult.MODE_PIPELINE, false, 0, ChatBIResult.FailureKind.INTERNAL_ERROR);
         }
     }
 
-    private LLMProvider.LLMResponse invokeLLM(String domain, UserPrompt userPrompt, List<String> systemPrompt) {
+    // ===================================================================
+    //  PipelineChatBIExecutor.PipelineServices 实现（原私有方法平移，行为不变）
+    // ===================================================================
+
+    @Override
+    public LLMProvider.LLMResponse invokeLLM(String domain, UserPrompt userPrompt, List<String> systemPrompt) {
         if (this.llmProvider == null) {
             throw new IllegalStateException("llmProvider can not be null");
         }
         return this.llmProvider.chat(IAgentContext.createNull(), userPrompt, systemPrompt);
     }
 
-    private ValidationResult validateSql(String domain, String sql, RetrievalResult context, boolean enableExplain) {
+    @Override
+    public com.qlangtech.tis.plugin.ontology.chatbi.validation.ValidationResult validateSql(
+            String domain, String sql, RetrievalResult context, boolean enableExplain) {
         // 第 0 步：关键字白名单（失败不重试）
-        ValidationResult keywordResult = validationConfig != null ?
+        com.qlangtech.tis.plugin.ontology.chatbi.validation.ValidationResult keywordResult = validationConfig != null ?
                 keywordValidator.validate(sql, context, validationConfig) :
                 keywordValidator.validate(sql, context);
         if (!keywordResult.valid()) {
@@ -270,7 +194,7 @@ public class DefaultChatBIService implements ChatBIService {
 
         // 第 1 步：AST 校验
         if (validationConfig == null || validationConfig.isEnableAstCheck()) {
-            ValidationResult astResult = astValidator.validate(sql, context);
+            com.qlangtech.tis.plugin.ontology.chatbi.validation.ValidationResult astResult = astValidator.validate(sql, context);
             if (!astResult.valid()) {
                 return astResult;
             }
@@ -279,17 +203,19 @@ public class DefaultChatBIService implements ChatBIService {
         // 第 2 步：EXPLAIN 校验（可选）
         if (enableExplain) {
             int explainTimeout = retryConfig != null ? retryConfig.getExplainTimeout() : 5;
-            ExplainValidator explainValidator = new ExplainValidator(domain, explainTimeout);
-            ValidationResult explainResult = explainValidator.validate(sql, context);
+            com.qlangtech.tis.plugin.ontology.chatbi.validation.ExplainValidator explainValidator =
+                    new com.qlangtech.tis.plugin.ontology.chatbi.validation.ExplainValidator(domain, explainTimeout);
+            com.qlangtech.tis.plugin.ontology.chatbi.validation.ValidationResult explainResult = explainValidator.validate(sql, context);
             if (!explainResult.valid()) {
                 return explainResult;
             }
         }
 
-        return ValidationResult.ok();
+        return com.qlangtech.tis.plugin.ontology.chatbi.validation.ValidationResult.ok();
     }
 
-    private QueryResult executeQuery(String domain, RetrievalResult retrievalResult, String sql) {
+    @Override
+    public QueryResult executeQuery(String domain, RetrievalResult retrievalResult, String sql) {
         DataSourceFactory dataSource = null;
         for (String objType : retrievalResult.objectTypes()) {
             OntologyObjectType objectType = Ontology.loadObjectTypeDetail(domain, objType);
@@ -338,11 +264,5 @@ public class DefaultChatBIService implements ChatBIService {
                 });
 
         return queryResult[0];
-//        // 一期暂不实现，返回空结果
-//        logger.warn("Query execution not implemented yet");
-//
-//        int queryTimeout = executionConfig != null ? executionConfig.getQueryTimeout() : 30;
-//        // 实际执行时需要使用 Statement.setMaxRows(maxResultRows) 和 Statement.setQueryTimeout(queryTimeout)
-//        return QueryResult.empty();
     }
 }

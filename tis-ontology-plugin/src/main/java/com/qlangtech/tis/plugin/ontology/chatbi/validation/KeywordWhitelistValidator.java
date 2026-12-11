@@ -17,6 +17,7 @@
  */
 package com.qlangtech.tis.plugin.ontology.chatbi.validation;
 
+import com.qlangtech.tis.plugin.ontology.chatbi.ChatBIResult;
 import com.qlangtech.tis.plugin.ontology.graphrag.RetrievalResult;
 import org.apache.commons.lang3.StringUtils;
 
@@ -74,7 +75,9 @@ public class KeywordWhitelistValidator implements SqlValidator {
         // 检查第一个关键字
         String firstKeyword = extractFirstKeyword(normalized);
         if (firstKeyword == null || !allowedFirstKeywords.contains(firstKeyword)) {
-            return ValidationResult.fail("First keyword must be one of: " + allowedFirstKeywords + ", but got: " + firstKeyword);
+            return ValidationResult.fail(
+                    "First keyword must be one of: " + allowedFirstKeywords + ", but got: " + firstKeyword,
+                    List.of(), ChatBIResult.FailureKind.KEYWORD_VIOLATION);
         }
 
         // 移除安全的函数调用（如 REPLACE(...) 等），避免误判
@@ -94,7 +97,8 @@ public class KeywordWhitelistValidator implements SqlValidator {
         if (!forbiddenMatches.isEmpty()) {
             return ValidationResult.fail(
                     "Forbidden keywords detected: " + forbiddenMatches,
-                    forbiddenMatches
+                    forbiddenMatches,
+                    ChatBIResult.FailureKind.KEYWORD_VIOLATION
             );
         }
 

@@ -109,6 +109,13 @@ public class EnableChatBI extends OntologyDomainManipulate implements ChatBIServ
     @FormField(ordinal = 7, validate = {Validator.require})
     public com.qlangtech.tis.plugin.ontology.chatbi.config.TraceConfig traceConfig;
 
+    /**
+     * 执行模式（07a §3.2）：多态 Describable 嵌套子表单，M1 仅 Pipeline 候选
+     * （dftVal 逐字匹配 displayName），M2 落 ReAct/Auto 子类后前端出现三候选。
+     */
+    @FormField(ordinal = 8, validate = {Validator.require})
+    public com.qlangtech.tis.plugin.ontology.chatbi.config.PipelineModeConfig executionModeConfig;
+
     @Override
     public void afterSaved(IPluginContext pluginContext, Optional<Context> context) {
         _chatBIService = null;
@@ -128,6 +135,8 @@ public class EnableChatBI extends OntologyDomainManipulate implements ChatBIServ
                     executionConfig != null ? executionConfig : createDefaultExecutionConfig(),
                     retrievalConfig != null ? retrievalConfig : createDefaultRetrievalConfig()
             );
+            svc.setExecutionModeConfig(executionModeConfig != null
+                    ? executionModeConfig : createDefaultExecutionModeConfig());
             _chatBIService = svc;
         }
         return _chatBIService;
@@ -162,8 +171,16 @@ public class EnableChatBI extends OntologyDomainManipulate implements ChatBIServ
         //});
     }
 
-    private com.qlangtech.tis.plugin.ontology.chatbi.config.RetryConfig createDefaultRetryConfig() {
-        com.qlangtech.tis.plugin.ontology.chatbi.config.RetryConfig config =
+    /**
+     * 执行模式默认工厂（07a §3.2 硬规则 1）：M1 期唯一候选 Pipeline——
+     * 「重建路径默认值必须物化成完整子树」，PipelineModeConfig 零专属参数，
+     * 实例即完整子树；服务引用由 DefaultChatBIService.setExecutionModeConfig 回填。
+     */
+    private com.qlangtech.tis.plugin.ontology.chatbi.config.PipelineModeConfig createDefaultExecutionModeConfig() {
+        return new com.qlangtech.tis.plugin.ontology.chatbi.config.PipelineModeConfig();
+    }
+
+    private com.qlangtech.tis.plugin.ontology.chatbi.config.RetryConfig createDefaultRetryConfig() {        com.qlangtech.tis.plugin.ontology.chatbi.config.RetryConfig config =
                 new com.qlangtech.tis.plugin.ontology.chatbi.config.RetryConfig();
         config.maxRetry = 2;
         config.explainTimeout = Duration.ofSeconds(5);

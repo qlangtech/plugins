@@ -154,7 +154,7 @@ public class PipelineChatBIExecutor {
 
         if (validationResult.valid()) {
             return ChatBIResult.success(candidateSql, queryResult, ctx.traceSink(), ctx.reqId(),
-                    ChatBIResult.MODE_PIPELINE, false, attempt - 1);
+                    ctx.modeConfig().modeToken(), ctx.escalated(), attempt - 1);
         }
         // 理论不可达（校验失败路径已全部在循环内返回）；兜底保持与原逻辑同形
         return ChatBIResult.fail(Objects.requireNonNull(validationResult).reasonAndIssue(), ctx.traceSink(),

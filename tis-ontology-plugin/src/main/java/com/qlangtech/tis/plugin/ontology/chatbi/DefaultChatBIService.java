@@ -22,7 +22,9 @@ import com.qlangtech.tis.datax.TimeFormat;
 import com.qlangtech.tis.plugin.ds.DataSourceFactory;
 import com.qlangtech.tis.plugin.ontology.Ontology;
 import com.qlangtech.tis.plugin.ontology.OntologyObjectType;
+import com.qlangtech.tis.plugin.ontology.chatbi.execute.EscalationChatBIExecutor;
 import com.qlangtech.tis.plugin.ontology.chatbi.execute.PipelineChatBIExecutor;
+import com.qlangtech.tis.plugin.ontology.chatbi.execute.ReactChatBIExecutor;
 import com.qlangtech.tis.plugin.ontology.graphrag.DefaultGraphRAGService;
 import com.qlangtech.tis.plugin.ontology.graphrag.GraphRAGService;
 import com.qlangtech.tis.plugin.ontology.graphrag.LinkerInfo;
@@ -53,7 +55,9 @@ import java.util.stream.Collectors;
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/6/2
  */
-public class DefaultChatBIService implements ChatBIService, PipelineChatBIExecutor.PipelineServices {
+public class DefaultChatBIService implements ChatBIService,
+        PipelineChatBIExecutor.PipelineServices, ReactChatBIExecutor.ReactServices,
+        EscalationChatBIExecutor.CombinedChatBIServices {
 
     private static final Logger logger = LoggerFactory.getLogger(DefaultChatBIService.class);
 
@@ -72,9 +76,9 @@ public class DefaultChatBIService implements ChatBIService, PipelineChatBIExecut
     private com.qlangtech.tis.plugin.ontology.chatbi.config.RetrievalConfig retrievalConfig;
 
     /**
-     * 执行模式配置（07a §3.2，M1 起必填；EnableChatBI 组装时注入并回填服务引用）
+     * 执行模式配置（07a §3.2，必填；EnableChatBI 组装时注入并回填服务引用）
      */
-    private com.qlangtech.tis.plugin.ontology.chatbi.config.PipelineModeConfig executionModeConfig;
+    private ExecutionModeConfig executionModeConfig;
 
     public DefaultChatBIService() {
     }
@@ -94,13 +98,18 @@ public class DefaultChatBIService implements ChatBIService, PipelineChatBIExecut
     }
 
     /**
-     * 注入执行模式配置（07a §3.2）：M1 由 EnableChatBI 组装
-     * {@code createDefaultExecutionModeConfig()} 后回填；测试可直接注入脚本化实例。
+     * 注入执行模式配置（07a §3.2）：EnableChatBI 组装 default 工厂产物后回填；
+     * 测试可直接注入脚本化实例。
      */
-    public void setExecutionModeConfig(com.qlangtech.tis.plugin.ontology.chatbi.config.PipelineModeConfig executionModeConfig) {
+    public void setExecutionModeConfig(ExecutionModeConfig executionModeConfig) {
         this.executionModeConfig = Objects.requireNonNull(executionModeConfig, "executionModeConfig can not be null");
-        // 装配期回填宿主服务引用（config 子类一行委托执行器）
-        this.executionModeConfig.setChatBIService(this);
+        // 装配期回填宿主服务引用（config 子类一行委托执行器；React/Auto/Pipeline 各自的
+        // setChatBIService 接收合取接口实现方 this）
+        if (executionModeConfig instanceof com.qlangtech.tis.plugin.ontology.chatbi.config.PipelineModeConfig pipelineMode) {
+            pipelineMode.setChatBIService(this);
+        } else if (executionModeConfig instanceof com.qlangtech.tis.plugin.ontology.chatbi.config.ReactModeConfig reactMode) {
+            reactMode.setChatBIService(this);
+        }
     }
 
     @Override
@@ -148,7 +157,7 @@ public class DefaultChatBIService implements ChatBIService, PipelineChatBIExecut
             ExecutionContext ctx = new ExecutionContext(domain, nlq, forceQueryExecute,
                     retrievalResult, this.llmProvider, this.retryConfig, this.validationConfig,
                     this.executionConfig, this.retrievalConfig, this.executionModeConfig,
-                    stepCallback, trace, reqId);
+                    stepCallback, trace, reqId, false);
 
             ChatBIResult result = Objects.requireNonNull(this.executionModeConfig,
                             "executionModeConfig can not be null, shall be wired by EnableChatBI.getChatBIService()")
@@ -179,6 +188,52 @@ public class DefaultChatBIService implements ChatBIService, PipelineChatBIExecut
             throw new IllegalStateException("llmProvider can not be null");
         }
         return this.llmProvider.chat(IAgentContext.createNull(), userPrompt, systemPrompt);
+    }
+
+    /**
+     * agent 一轮 LLM 决策（07a 修订点）：结构化约束经 {@code chat(..., ITISJsonSchema)}
+     * 现有通道下发（LLMProvider 无三参 String 签名）。
+     */
+    @Override
+    public LLMProvider.LLMResponse invokeLLMAgent(String domain, UserPrompt userPrompt, List<String> systemPrompt,
+                                                  com.qlangtech.tis.aiagent.llm.ITISJsonSchema jsonSchema) {
+        if (this.llmProvider == null) {
+            throw new IllegalStateException("llmProvider can not be null");
+        }
+        return this.llmProvider.chat(IAgentContext.createNull(), userPrompt, systemPrompt, true, jsonSchema);
+    }
+
+    /**
+     * agent 追加检索（07a §3.5.1）：以 query 为新 nlq 再调 GraphRAG，
+     * 两次子图合并去重后重建 promptContext（检索工具内部无 LLM）。
+     */
+    @Override
+    public RetrievalResult appendRetrieve(String domain, ExecutionContext ctx, String query) {
+        com.qlangtech.tis.plugin.ontology.graphrag.RetrievalOptions opts =
+                ctx.retrievalConfig() != null ? ctx.retrievalConfig().toRetrievalOptions()
+                        : com.qlangtech.tis.plugin.ontology.graphrag.RetrievalOptions.defaults();
+        RetrievalResult additional = graphRAGService.retrieve(domain, query, opts);
+        return mergeRetrieval(ctx.retrievalResult(), additional);
+    }
+
+    /**
+     * 两次子图合并去重（07a §3.5.1）：objectTypes/linkers/glossaryTerms 去重合并，
+     * promptContext 直接拼接（token 预算由观察窗口截断兜底）。
+     */
+    static RetrievalResult mergeRetrieval(RetrievalResult base, RetrievalResult additional) {
+        java.util.LinkedHashSet<String> ots = new java.util.LinkedHashSet<>(base.objectTypes());
+        ots.addAll(additional.objectTypes());
+        java.util.LinkedHashMap<String, LinkerInfo> linkers = new java.util.LinkedHashMap<>();
+        for (LinkerInfo l : base.linkers()) {
+            linkers.put(l.linkerName(), l);
+        }
+        for (LinkerInfo l : additional.linkers()) {
+            linkers.putIfAbsent(l.linkerName(), l);
+        }
+        java.util.LinkedHashSet<String> glossaries = new java.util.LinkedHashSet<>(base.glossaryTerms());
+        glossaries.addAll(additional.glossaryTerms());
+        String mergedContext = (base.promptContext() + "\n" + additional.promptContext()).trim();
+        return new RetrievalResult(mergedContext, List.copyOf(ots), List.copyOf(linkers.values()), List.copyOf(glossaries));
     }
 
     @Override

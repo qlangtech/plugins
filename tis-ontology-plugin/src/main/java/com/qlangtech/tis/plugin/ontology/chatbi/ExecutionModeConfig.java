@@ -38,4 +38,9 @@ public abstract class ExecutionModeConfig implements Describable<ExecutionModeCo
      * 本模式的执行入口；行为本体在 execute 包执行器类，子类一行委托。
      */
     public abstract ChatBIResult execute(ExecutionContext ctx);
+
+    /**
+     * 模式标识（SSE/trace 协议字段，07a §3.7）：pipeline/react/auto。
+     */
+    public abstract String modeToken();
 }

@@ -47,6 +47,11 @@ public class PipelineModeConfig extends ExecutionModeConfig {
         return PipelineChatBIExecutor.INSTANCE.execute(ctx, this.chatBIService);
     }
 
+    @Override
+    public String modeToken() {
+        return ChatBIResult.MODE_PIPELINE;
+    }
+
     /**
      * 宿主服务（{@link com.qlangtech.tis.plugin.ontology.chatbi.execute.PipelineChatBIExecutor.PipelineServices}
      * 实现方）：由 EnableChatBI.getChatBIService() 组装 DefaultChatBIService 时回填。

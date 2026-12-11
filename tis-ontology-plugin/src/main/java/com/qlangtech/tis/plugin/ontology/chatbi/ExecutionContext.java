@@ -57,7 +57,9 @@ public record ExecutionContext(
         Consumer<TraceStep> stepCallback,
         /** trace 收集（jsonl 落盘原料，与 stepCallback 同步 append） */
         List<TraceStep> traceSink,
-        String reqId) {
+        String reqId,
+        /** 升级态（auto 模式 pipeline 失败后升级到 agent 时为 true，07a §3.9） */
+        boolean escalated) {
 
     /**
      * 双通道 trace 收集：同时 append 到 traceSink（jsonl 落盘原料）与 stepCallback（SSE 透出）。
@@ -67,5 +69,15 @@ public record ExecutionContext(
         if (stepCallback != null) {
             stepCallback.accept(step);
         }
+    }
+
+    /**
+     * 派生升级态上下文（EscalationChatBIExecutor 升级瞬间调用）：共享同一 traceSink /
+     * stepCallback，仅 escalated 翻转——升级后的 agent 步骤与结果均携带升级标记。
+     */
+    public ExecutionContext withEscalated() {
+        return new ExecutionContext(domain, nlq, forceQueryExecute, retrievalResult, llmProvider,
+                retryConfig, validationConfig, executionConfig, retrievalConfig, modeConfig,
+                stepCallback, traceSink, reqId, true);
     }
 }

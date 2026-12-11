@@ -110,11 +110,11 @@ public class EnableChatBI extends OntologyDomainManipulate implements ChatBIServ
     public com.qlangtech.tis.plugin.ontology.chatbi.config.TraceConfig traceConfig;
 
     /**
-     * 执行模式（07a §3.2）：多态 Describable 嵌套子表单，M1 仅 Pipeline 候选
-     * （dftVal 逐字匹配 displayName），M2 落 ReAct/Auto 子类后前端出现三候选。
+     * 执行模式（07a §3.2）：多态 Describable 嵌套子表单，Pipeline/ReAct/Auto 三候选
+     * （dftVal 逐字匹配 displayName，默认 Auto）。
      */
     @FormField(ordinal = 8, validate = {Validator.require})
-    public com.qlangtech.tis.plugin.ontology.chatbi.config.PipelineModeConfig executionModeConfig;
+    public com.qlangtech.tis.plugin.ontology.chatbi.ExecutionModeConfig executionModeConfig;
 
     @Override
     public void afterSaved(IPluginContext pluginContext, Optional<Context> context) {
@@ -172,12 +172,17 @@ public class EnableChatBI extends OntologyDomainManipulate implements ChatBIServ
     }
 
     /**
-     * 执行模式默认工厂（07a §3.2 硬规则 1）：M1 期唯一候选 Pipeline——
-     * 「重建路径默认值必须物化成完整子树」，PipelineModeConfig 零专属参数，
-     * 实例即完整子树；服务引用由 DefaultChatBIService.setExecutionModeConfig 回填。
+     * 执行模式默认工厂（07a §3.2 硬规则 1）：M2 起默认 Auto——
+     * 「重建路径默认值必须物化成完整子树」：返回字段全非 null 的 AutoModeConfig 实例
+     * （agent 预算三参数全部物化）；服务引用由 DefaultChatBIService.setExecutionModeConfig 回填。
      */
-    private com.qlangtech.tis.plugin.ontology.chatbi.config.PipelineModeConfig createDefaultExecutionModeConfig() {
-        return new com.qlangtech.tis.plugin.ontology.chatbi.config.PipelineModeConfig();
+    private com.qlangtech.tis.plugin.ontology.chatbi.config.AutoModeConfig createDefaultExecutionModeConfig() {
+        com.qlangtech.tis.plugin.ontology.chatbi.config.AutoModeConfig config =
+                new com.qlangtech.tis.plugin.ontology.chatbi.config.AutoModeConfig();
+        config.maxAgentTurns = 6;
+        config.maxSqlRuns = 5;
+        config.observationMaxChars = 8000;
+        return config;
     }
 
     private com.qlangtech.tis.plugin.ontology.chatbi.config.RetryConfig createDefaultRetryConfig() {        com.qlangtech.tis.plugin.ontology.chatbi.config.RetryConfig config =

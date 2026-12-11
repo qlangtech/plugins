@@ -1,0 +1,17 @@
+{
+  "maxAgentTurns": {
+    "label": "Agent 最大轮次",
+    "help": "agent 循环硬上界（一次 LLM 决策 + 一次工具执行 = 一轮）。推荐 4-8，过高拉长延迟",
+    "dftVal": 6
+  },
+  "maxSqlRuns": {
+    "label": "SQL 执行上限",
+    "help": "run_sql 与 submit 合计次数上界，防止无限试错。推荐 3-8",
+    "dftVal": 5
+  },
+  "observationMaxChars": {
+    "label": "观察窗口",
+    "help": "工具观察结果注入 prompt 前的字符截断，防止上下文爆炸",
+    "dftVal": 8000
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "maxAgentTurns": {
+    "label": "Agent 最大轮次",
+    "help": "升级后 agent 循环硬上界（继承 ReAct 默认）。推荐 4-8",
+    "dftVal": 6
+  },
+  "maxSqlRuns": {
+    "label": "SQL 执行上限",
+    "help": "run_sql 与 submit 合计次数上界（继承 ReAct 默认）。推荐 3-8",
+    "dftVal": 5
+  },
+  "observationMaxChars": {
+    "label": "观察窗口",
+    "help": "工具观察结果注入 prompt 前的字符截断（继承 ReAct 默认）",
+    "dftVal": 8000
+  }
+}

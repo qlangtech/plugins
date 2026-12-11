@@ -77,6 +77,13 @@ public class ReactChatBIExecutor {
 
         while (turn < cfg.getMaxAgentTurns()) {
             turn++;
+
+            // 优雅取消检查点：agent 轮次边界（进行中的 LLM 调用不被打断，下一轮停止）
+            if (ctx.isCancelled()) {
+                ctx.emitCancelledStep();
+                return ctx.cancelledResult(turn);
+            }
+
             long t1 = System.currentTimeMillis();
             UserPrompt userPrompt = new UserPrompt("ChatBI-Agent: " + ctx.nlq(), conversationTail);
             LLMProvider.LLMResponse llmResponse = services.invokeLLMAgent(domain, userPrompt,
@@ -89,6 +96,9 @@ public class ReactChatBIExecutor {
                         "LLM invocation failed: " + llmResponse.getErrorMessage(),
                         ChatBIResult.FailureKind.LLM_API);
             }
+
+            // token 消耗累计（成功响应才累计，触发 SSE AI_AGNET_TOKEN 推送）
+            ctx.accumulateTokens(llmResponse);
 
             AgentActionProtocol.AgentAction action = AgentActionProtocol.parse(llmResponse.getContent());
 

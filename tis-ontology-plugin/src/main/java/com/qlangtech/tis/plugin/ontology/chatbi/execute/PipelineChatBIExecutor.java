@@ -73,6 +73,12 @@ public class PipelineChatBIExecutor {
         while (attempt <= maxRetry) {
             attempt++;
 
+            // 优雅取消检查点：重试轮次边界（进行中的 LLM 调用不被打断，下一边界停止）
+            if (ctx.isCancelled()) {
+                ctx.emitCancelledStep();
+                return ctx.cancelledResult(attempt - 1);
+            }
+
             // Step 3: LLM 调用
             long t3 = System.currentTimeMillis();
             LLMProvider.LLMResponse llmResponse = services.invokeLLM(domain, userPrompt, systemPrompt);
@@ -85,6 +91,9 @@ public class PipelineChatBIExecutor {
                 return ChatBIResult.fail(error, ctx.traceSink(), ctx.reqId(), null,
                         ChatBIResult.MODE_PIPELINE, false, attempt - 1, ChatBIResult.FailureKind.LLM_API);
             }
+
+            // token 消耗累计（成功响应才累计，触发 SSE AI_AGNET_TOKEN 推送）
+            ctx.accumulateTokens(llmResponse);
 
             TraceStep llmStep = TraceStep.llm(llmResponse.getModel(), llmResponse.getPromptTokens(),
                     llmResponse.getCompletionTokens(), llmResponse.getContent(), t4 - t3);
@@ -145,6 +154,11 @@ public class PipelineChatBIExecutor {
         QueryResult queryResult = null;
         boolean executeQuery = ctx.executionConfig() == null || ctx.executionConfig().isExecuteQuery();
         if (Objects.requireNonNull(validationResult, "validationResult can not be null").valid() && executeQuery) {
+            // 优雅取消检查点：取消后不再执行 SQL
+            if (ctx.isCancelled()) {
+                ctx.emitCancelledStep();
+                return ctx.cancelledResult(attempt - 1);
+            }
             long t5 = System.currentTimeMillis();
             queryResult = services.executeQuery(domain, retrievalResult, candidateSql);
             long t6 = System.currentTimeMillis();

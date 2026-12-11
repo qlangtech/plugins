@@ -21,6 +21,8 @@ import com.alibaba.citrus.turbine.Context;
 import com.alibaba.fastjson.JSONObject;
 import com.qlangtech.tis.aiagent.llm.LLMProvider;
 import com.qlangtech.tis.datax.IManipulateStatus;
+import com.qlangtech.tis.datax.job.SSEEventWriter;
+import com.qlangtech.tis.datax.job.SSERunnable;
 import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtension;
@@ -32,24 +34,40 @@ import com.qlangtech.tis.plugin.IdentityName;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ds.manipulate.ManipulateItemsProcessor;
 import com.qlangtech.tis.plugin.ds.manipulate.ManipuldateUtils;
 import com.qlangtech.tis.plugin.manipulate.ManipulatePluginCacheRegister;
+import com.qlangtech.tis.plugin.ontology.chatbi.ChatBIConstants;
+import com.qlangtech.tis.plugin.ontology.chatbi.ChatBICancellationRegistry;
 import com.qlangtech.tis.plugin.ontology.chatbi.ChatBIResult;
 import com.qlangtech.tis.plugin.ontology.chatbi.ChatBIService;
+import com.qlangtech.tis.plugin.ontology.chatbi.CancellationHandle;
 import com.qlangtech.tis.plugin.ontology.chatbi.DefaultChatBIService;
+import com.qlangtech.tis.plugin.ontology.chatbi.QueryResult;
 import com.qlangtech.tis.plugin.ontology.chatbi.TraceStep;
 import com.qlangtech.tis.plugin.ontology.chatbi.config.ValidationConfig;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
 import com.qlangtech.tis.plugin.ontology.sync.OntologyNeo4jSyncService;
 import com.qlangtech.tis.runtime.module.misc.IControlMsgHandler;
+import com.qlangtech.tis.trigger.util.JsonUtil;
 import com.qlangtech.tis.util.IPluginContext;
+import org.apache.commons.lang3.StringUtils;
 
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import static com.qlangtech.tis.manage.common.UserProfile.KEY_FIELD_LLM_NAME;
@@ -143,8 +161,9 @@ public class EnableChatBI extends OntologyDomainManipulate implements ChatBIServ
     }
 
     @Override
-    public ChatBIResult ask(String domain, String nlq, boolean forceQueryExecute, Consumer<TraceStep> stepCallback) {
-        return getChatBIService().ask(domain, nlq, forceQueryExecute, stepCallback);
+    public ChatBIResult ask(String domain, String nlq, boolean forceQueryExecute, Consumer<TraceStep> stepCallback,
+                            java.util.function.LongConsumer tokenCallback) {
+        return getChatBIService().ask(domain, nlq, forceQueryExecute, stepCallback, tokenCallback);
     }
 
     @Override
@@ -262,6 +281,171 @@ public class EnableChatBI extends OntologyDomainManipulate implements ChatBIServ
         public DftDesc() {
             super();
             this.registerSelectOptions(KEY_FIELD_LLM_NAME, LLMProvider.getExistProviders());
+        }
+
+        /**
+         * ChatBI 前端统一入口（plugin_action 通道，符合 OCP：业务执行点收敛在插件层，
+         * core Action 不随功能扩展增删 emethod）。按 type 参数分派：
+         * <ul>
+         *   <li>{@code chatbi_query}（缺省 type）：SSE 流式执行查询，步骤
+         *       {@code LLM_CHAT_BI_STEP_RECORD} + token {@code AI_AGNET_TOKEN} 实时推送，
+         *       终事件 {@code AI_AGNET_DONE}；</li>
+         *   <li>{@code cancel_chatbi_query}：优雅终止当前执行中的查询；</li>
+         *   <li>{@code get_chatbi_history}：历史查询记录（去重，bizresult 返回）。</li>
+         * </ul>
+         * 先例：{@code BasicInfterExecuteDesc.httpProcess}（同款 type 分派 + SSE 三件套）。
+         */
+        @Override
+        public void httpProcess(IControlMsgHandler paramGetter, IPluginContext pluginContext, Context context) throws Exception {
+            final String domain = OntologyPluginMeta.createPluginMeta().getDomain();
+
+            final String type = paramGetter.getString("type");
+            if (ChatBIConstants.TYPE_CANCEL_CHATBI_QUERY.equals(type)) {
+                doCancelQuery(pluginContext, context, domain);
+                return;
+            }
+            if (ChatBIConstants.TYPE_GET_CHATBI_HISTORY.equals(type)) {
+                doGetHistory(paramGetter, pluginContext, context, domain);
+                return;
+            }
+            // 缺省（含 type=chatbi_query）：SSE 流式查询
+            doQuery(paramGetter, context, domain);
+        }
+
+        /** type=cancel_chatbi_query：优雅终止（只设取消标志，进行中的 LLM 调用先返回） */
+        private void doCancelQuery(IPluginContext pluginContext, Context context, String domain) {
+            CancellationHandle handle = ChatBICancellationRegistry.get(domain);
+            if (handle == null) {
+                pluginContext.addErrorMessage(context, "当前没有正在执行的查询");
+                return;
+            }
+            handle.cancel();
+            pluginContext.addActionMessage(context, "终止请求已发出，等待当前执行停止");
+        }
+
+        /** type=get_chatbi_history：历史查询记录（去重），bizresult={queries:[],total:n} */
+        private void doGetHistory(IControlMsgHandler paramGetter, IPluginContext pluginContext,
+                                  Context context, String domain) {
+            int limit;
+            try {
+                limit = Integer.parseInt(paramGetter.getString("limit", "20"));
+            } catch (NumberFormatException e) {
+                limit = 20;
+            }
+            if (limit < 1) {
+                limit = 20;
+            }
+            if (limit > 100) {
+                limit = 100;
+            }
+
+            File traceDir = ChatBIConstants.getOntologyDoaminTraceDir(domain);
+            List<String> uniqueQueries = new ArrayList<>();
+            Set<String> seen = new LinkedHashSet<>();
+
+            if (traceDir.exists() && traceDir.isDirectory()) {
+                File[] files = traceDir.listFiles((d, name) -> name.endsWith(".jsonl"));
+                if (files != null && files.length > 0) {
+                    // 按文件名倒序（时间倒序）
+                    Arrays.sort(files, Comparator.comparing(File::getName).reversed());
+
+                    for (File f : files) {
+                        if (seen.size() >= limit) {
+                            break;
+                        }
+                        try (BufferedReader br = new BufferedReader(new FileReader(f))) {
+                            String headerLine = br.readLine();
+                            if (headerLine != null) {
+                                com.alibaba.fastjson.JSONObject header = com.alibaba.fastjson.JSON.parseObject(headerLine);
+                                String nlq = header.getString("nlq");
+                                if (StringUtils.isNotBlank(nlq) && !seen.contains(nlq)) {
+                                    seen.add(nlq);
+                                    uniqueQueries.add(nlq);
+                                }
+                            }
+                        } catch (Exception e) {
+                            // 跳过无法读取的文件
+                        }
+                    }
+                }
+            }
+
+            com.alibaba.fastjson.JSONObject result = new com.alibaba.fastjson.JSONObject();
+            result.put("queries", uniqueQueries);
+            result.put("total", uniqueQueries.size());
+            pluginContext.setBizResult(context, result);
+        }
+
+        /** 缺省：SSE 流式执行 ChatBI 查询（步骤/token 实时推送，AI_AGNET_DONE 终事件） */
+        private void doQuery(IControlMsgHandler paramGetter, Context context, String domain) throws Exception {
+            ChatBIService chatBI = EnableChatBI.load(domain);
+            final String nlq = paramGetter.getString(ChatBIConstants.KEY_NLQ);
+            SSEEventWriter sseWriter = paramGetter.getEventStreamWriter();
+
+            final java.util.concurrent.atomic.AtomicLong totalTokensRef = new java.util.concurrent.atomic.AtomicLong(0);
+
+            final java.util.function.Consumer<TraceStep> stepCallback = (TraceStep step) -> {
+                com.alibaba.fastjson.JSONObject json = new com.alibaba.fastjson.JSONObject();
+                json.put(ChatBIConstants.FIELD_STEP, step.step());
+                json.put(ChatBIConstants.FIELD_OK, step.ok());
+                json.put(ChatBIConstants.FIELD_MESSAGE, step.message());
+                json.put(ChatBIConstants.FIELD_MILLIS, step.millis());
+                if (step.data() != null) {
+                    json.put(ChatBIConstants.FIELD_DATA, createUdfDescs(step.data()));
+                }
+                sseWriter.writeSSEEvent(SSERunnable.SSEEventType.LLM_CHAT_BI_STEP_RECORD, json);
+            };
+            final java.util.function.LongConsumer tokenCallback = (long cumulativeTokens) -> {
+                // 每次 LLM 调用成功后推送累计 token 消耗（payload 契约同 chat.pipeline 前端先例：{count: 累计值}）
+                totalTokensRef.set(cumulativeTokens);
+                com.alibaba.fastjson.JSONObject tokenJson = new com.alibaba.fastjson.JSONObject();
+                tokenJson.put("count", cumulativeTokens);
+                sseWriter.writeSSEEvent(SSERunnable.SSEEventType.AI_AGNET_TOKEN, tokenJson);
+            };
+
+            ChatBIResult result = chatBI.ask(domain, nlq, false, stepCallback, tokenCallback);
+
+            com.alibaba.fastjson.JSONObject resultJson = new com.alibaba.fastjson.JSONObject();
+            resultJson.put(ChatBIConstants.FIELD_SUCCESS, result.isSuccess());
+            resultJson.put(ChatBIConstants.FIELD_SQL, result.sql());
+            resultJson.put(ChatBIConstants.FIELD_ERROR, result.error());
+            // 07a §3.8：终事件新增 mode/escalated/turns 三键（向后兼容：前端对无 mode 的旧载荷按 pipeline 处理）
+            resultJson.put(ChatBIConstants.KEY_MODE, result.mode());
+            resultJson.put("escalated", result.escalated());
+            resultJson.put("turns", result.turns());
+            // 终止/Token 扩展键（前端旧版本忽略）
+            resultJson.put("cancelled", result.getFailureKind() == ChatBIResult.FailureKind.CANCELLED);
+            resultJson.put("totalTokens", totalTokensRef.get());
+            QueryResult qr = result.data();
+            if (qr != null) {
+                resultJson.put(ChatBIConstants.FIELD_COLUMNS, qr.columns());
+                resultJson.put(ChatBIConstants.FIELD_ROWS, qr.rows());
+                resultJson.put(ChatBIConstants.FIELD_ROW_COUNT, qr.rowCount());
+                resultJson.put(ChatBIConstants.FIELD_TRUNCATED, qr.truncated());
+                resultJson.put(ChatBIConstants.FIELD_ACTUAL_ROWS, qr.actualRows());
+            }
+            sseWriter.writeSSEEvent(SSERunnable.SSEEventType.AI_AGNET_DONE, resultJson);
+        }
+
+        /**
+         * trace step data 转 UDFDesc 字面列表（前端 udf-desc-literia 渲染）。
+         * 与 OntologyAction#createUdfDescs 同构；plugin 层不可依赖 console，故本地复刻。
+         */
+        private static List<UDFDesc> createUdfDescs(com.alibaba.fastjson.JSONObject traceData) {
+            List<UDFDesc> literia = new ArrayList<>();
+            for (Map.Entry<String, Object> entry : traceData.entrySet()) {
+                Object val = entry.getValue();
+                UDFDesc desc;
+                if (val instanceof com.alibaba.fastjson.JSONObject s) {
+                    desc = new UDFDesc(entry.getKey(), JsonUtil.toString(s, false));
+                } else if (val instanceof com.alibaba.fastjson.JSONArray s) {
+                    desc = new UDFDesc(entry.getKey(), JsonUtil.toString(s, false));
+                } else {
+                    desc = new UDFDesc(entry.getKey(), String.valueOf(val));
+                }
+                literia.add(desc);
+            }
+            return literia;
         }
 
         @Override

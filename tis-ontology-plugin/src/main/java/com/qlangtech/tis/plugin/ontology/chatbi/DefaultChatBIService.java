@@ -113,11 +113,21 @@ public class DefaultChatBIService implements ChatBIService,
     }
 
     @Override
-    public ChatBIResult ask(String domain, String nlq, boolean forceQueryExecute, java.util.function.Consumer<TraceStep> stepCallback) {
+    public ChatBIResult ask(String domain, String nlq, boolean forceQueryExecute, java.util.function.Consumer<TraceStep> stepCallback,
+                            java.util.function.LongConsumer tokenCallback) {
 
         if (forceQueryExecute && !this.executionConfig.isExecuteQuery()) {
             throw new IllegalStateException("ExecuteQuery is not enable, please switch it on. in ontology domain:" + domain);
         }
+
+        // 取消注册：putIfAbsent——同 domain 已有查询在跑时拒绝并发第二个查询（快速失败）
+        CancellationHandle handle = ChatBICancellationRegistry.register(domain);
+        if (handle == null) {
+            List<TraceStep> trace = new ArrayList<>();
+            return ChatBIResult.fail("该本体 [" + domain + "] 已有查询正在执行中，请稍后再试", trace, reqIdOf(domain), null,
+                    ChatBIResult.MODE_PIPELINE, false, 0, ChatBIResult.FailureKind.INTERNAL_ERROR);
+        }
+        handle.setTokenListener(tokenCallback);
 
         // 请求 ID：yyyyMMddHHmmss-{uuid32}，贯穿整个流水线，用作 trace 文件名
         String createTime = TimeFormat.yyyyMMddHHmmss.format(new Date());
@@ -157,7 +167,7 @@ public class DefaultChatBIService implements ChatBIService,
             ExecutionContext ctx = new ExecutionContext(domain, nlq, forceQueryExecute,
                     retrievalResult, this.llmProvider, this.retryConfig, this.validationConfig,
                     this.executionConfig, this.retrievalConfig, this.executionModeConfig,
-                    stepCallback, trace, reqId, false);
+                    stepCallback, trace, reqId, false, handle);
 
             ChatBIResult result = Objects.requireNonNull(this.executionModeConfig,
                             "executionModeConfig can not be null, shall be wired by EnableChatBI.getChatBIService()")
@@ -175,7 +185,15 @@ public class DefaultChatBIService implements ChatBIService,
             com.qlangtech.tis.plugin.ontology.chatbi.trace.TraceWriter.writeTrace(domain, nlq, trace, reqId);
             return ChatBIResult.fail("Internal error: " + e.getMessage(), trace, reqId, null,
                     ChatBIResult.MODE_PIPELINE, false, 0, ChatBIResult.FailureKind.INTERNAL_ERROR);
+        } finally {
+            // 两参 remove：不会误删同 domain 上新查询注册的 handle
+            ChatBICancellationRegistry.unregister(domain, handle);
         }
+    }
+
+    private static String reqIdOf(String domain) {
+        String createTime = TimeFormat.yyyyMMddHHmmss.format(new Date());
+        return createTime + "-" + UUID.randomUUID().toString().replace("-", "");
     }
 
     // ===================================================================

@@ -14,6 +14,7 @@
  */
 package com.qlangtech.tis.plugin.ontology.chatbi;
 
+import com.alibaba.fastjson.JSONObject;
 import com.qlangtech.tis.aiagent.llm.LLMProvider;
 import com.qlangtech.tis.plugin.ontology.chatbi.config.ExecutionConfig;
 import com.qlangtech.tis.plugin.ontology.chatbi.config.RetrievalConfig;
@@ -59,7 +60,23 @@ public record ExecutionContext(
         List<TraceStep> traceSink,
         String reqId,
         /** 升级态（auto 模式 pipeline 失败后升级到 agent 时为 true，07a §3.9） */
-        boolean escalated) {
+        boolean escalated,
+        /** 取消标志 + token 累计（可为 null：离线测试/无订阅场景），优雅取消语义见 CancellationHandle */
+        CancellationHandle cancellation) {
+
+    /**
+     * 兼容构造器：既有测试/调用点（14 参）零改动，cancellation 缺省 null。
+     */
+    public ExecutionContext(String domain, String nlq, boolean forceQueryExecute,
+                            RetrievalResult retrievalResult, LLMProvider llmProvider,
+                            RetryConfig retryConfig, ValidationConfig validationConfig,
+                            ExecutionConfig executionConfig, RetrievalConfig retrievalConfig,
+                            ExecutionModeConfig modeConfig, Consumer<TraceStep> stepCallback,
+                            List<TraceStep> traceSink, String reqId, boolean escalated) {
+        this(domain, nlq, forceQueryExecute, retrievalResult, llmProvider,
+                retryConfig, validationConfig, executionConfig, retrievalConfig, modeConfig,
+                stepCallback, traceSink, reqId, escalated, null);
+    }
 
     /**
      * 双通道 trace 收集：同时 append 到 traceSink（jsonl 落盘原料）与 stepCallback（SSE 透出）。
@@ -73,11 +90,41 @@ public record ExecutionContext(
 
     /**
      * 派生升级态上下文（EscalationChatBIExecutor 升级瞬间调用）：共享同一 traceSink /
-     * stepCallback，仅 escalated 翻转——升级后的 agent 步骤与结果均携带升级标记。
+     * stepCallback / cancellation，仅 escalated 翻转——升级后的 agent 步骤与结果均携带升级标记。
      */
     public ExecutionContext withEscalated() {
         return new ExecutionContext(domain, nlq, forceQueryExecute, retrievalResult, llmProvider,
                 retryConfig, validationConfig, executionConfig, retrievalConfig, modeConfig,
-                stepCallback, traceSink, reqId, true);
+                stepCallback, traceSink, reqId, true, cancellation);
+    }
+
+    /** 用户是否已发起终止（cancellation 为 null 视为未取消） */
+    public boolean isCancelled() {
+        return cancellation != null && cancellation.isCancelled();
+    }
+
+    /**
+     * 累计一次 LLM 调用的 token 消耗（prompt + completion），并触发 SSE 推送。
+     * cancellation 为 null 或响应失败时为 no-op（离线测试 / 无订阅场景静默跳过）。
+     */
+    public void accumulateTokens(LLMProvider.LLMResponse resp) {
+        if (cancellation == null || resp == null || !resp.isSuccess()) {
+            return;
+        }
+        cancellation.addTokens(resp.getPromptTokens() + resp.getCompletionTokens());
+    }
+
+    /** 发出「查询已被用户终止」trace step（trace 落盘 + SSE 透出双通道）。 */
+    public void emitCancelledStep() {
+        JSONObject data = new JSONObject();
+        data.put(ChatBIConstants.KEY_MODE, modeConfig != null ? modeConfig.modeToken() : ChatBIResult.MODE_PIPELINE);
+        emitStep(new TraceStep(ChatBIConstants.STEP_CANCELLED, true, "查询已被用户终止", data, 0));
+    }
+
+    /** 组装取消终态结果（不重试不升级）。 */
+    public ChatBIResult cancelledResult(int turns) {
+        return ChatBIResult.fail("查询已被用户终止", traceSink, reqId, null,
+                modeConfig != null ? modeConfig.modeToken() : ChatBIResult.MODE_PIPELINE,
+                escalated, turns, ChatBIResult.FailureKind.CANCELLED);
     }
 }

@@ -63,6 +63,17 @@ public class EscalationChatBIExecutor {
             return withMode(pipelineResult);
         }
 
+        // 2.5) 优雅取消检查点：pipeline 侧已终止（cancelled step 已发出）→ 直接透传，
+        // 不重复发 step、不升级；取消落在 pipeline 返回之后、升级判定之前的间隙由
+        // isCancelled 补位（shouldEscalate 白名单本就不含 CANCELLED）
+        if (pipelineResult.getFailureKind() == ChatBIResult.FailureKind.CANCELLED) {
+            return withMode(pipelineResult);
+        }
+        if (ctx.isCancelled()) {
+            ctx.emitCancelledStep();
+            return ctx.cancelledResult(pipelineResult.turns());
+        }
+
         // 3) 升级矩阵判定：枚举白名单（不解析错误字符串，07a §3.6.1）
         ChatBIResult.FailureKind kind = pipelineResult.getFailureKind();
         if (!shouldEscalate(kind)) {

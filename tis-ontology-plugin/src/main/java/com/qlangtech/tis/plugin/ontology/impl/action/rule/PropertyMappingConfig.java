@@ -38,7 +38,10 @@ import com.qlangtech.tis.plugin.ontology.OntologyType;
 import com.qlangtech.tis.plugin.ontology.impl.OntologyPluginMeta;
 import com.qlangtech.tis.plugin.ontology.impl.action.DefaultOntologyAction;
 import com.qlangtech.tis.plugin.ontology.impl.action.type.ActionType;
+import com.qlangtech.tis.plugin.ontology.impl.action.type.FunctionActionType;
 import com.qlangtech.tis.plugin.ontology.impl.action.type.ObjectActionType;
+import com.qlangtech.tis.plugin.ontology.impl.function.DefaultOntologyFunction;
+import com.qlangtech.tis.plugin.ontology.impl.function.FunctionInputParameter;
 import com.qlangtech.tis.util.RelevantFieldsContextAttrValMap;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
@@ -161,6 +164,9 @@ public class PropertyMappingConfig implements Describable<PropertyMappingConfig>
                     this.descriptor = descriptor;
                     if (descriptor instanceof ObjectActionType.DefaultDescriptor actionType) {
                         return Lists.newArrayList(ObjectActionType.KEY_OBJECT_TYPE_REFERENCE);
+                    } else if (descriptor instanceof FunctionActionType.DefaultDescriptor) {
+                        // 函数规则：候选构建需要 functionRule（其内持有 functionId → 加载函数形参）
+                        return Lists.newArrayList(FunctionActionType.KEY_FUNCTION_RULE);
                     } else {
                         throw new UnsupportedOperationException("unsupport descriptor:" + descriptor.getClass().getName());
                     }
@@ -171,6 +177,9 @@ public class PropertyMappingConfig implements Describable<PropertyMappingConfig>
                     if (Objects.requireNonNull(descriptor, "descriptor can not be null")
                             instanceof ObjectActionType.DefaultDescriptor actionType) {
                         return Lists.newArrayList(ObjectActionType.KEY_OBJECT_RULE);
+                    } else if (descriptor instanceof FunctionActionType.DefaultDescriptor) {
+                        // 实例化 functionRule，宿主 getRule() 才能拿到 posted 的映射行与 functionId
+                        return Lists.newArrayList(FunctionActionType.KEY_FUNCTION_RULE);
                     } else {
                         throw new UnsupportedOperationException("unsupport descriptor:" + descriptor.getClass().getName());
                     }
@@ -188,6 +197,12 @@ public class PropertyMappingConfig implements Describable<PropertyMappingConfig>
         @Override
         protected List<Pair<Option, IPluginStore.MultiDescribleElement>> getEnumableCandidateSet(ParseDescribable<?> describable) {
             List<Pair<Option, IPluginStore.MultiDescribleElement>> target = Lists.newArrayList();
+
+            // 函数规则：EnumableSetCfg(true, 1) 跳过 1 层拿到的是 FunctionActionType，
+            // 候选 = functionRule.functionId 指向函数声明的形参
+            if (describable.getInstance() instanceof FunctionActionType functionType) {
+                return buildFunctionRuleCandidates(functionType);
+            }
 
             // 因为 EnumableSetCfg(true, 1) 设置了跳过 1 层，所以这里拿到的是 ObjectActionType
             ObjectActionType actionType = describable.getInstance();
@@ -303,6 +318,68 @@ public class PropertyMappingConfig implements Describable<PropertyMappingConfig>
                     objectTypeRefs);
             return new NamespaceCtx(canonicalParams
                     , ObjectActionType.namespacePrefix(ownObjectTypeRef, objectTypeRefs));
+        }
+
+        /**
+         * 函数规则映射候选（包级静态供单测直测）：宿主 {@link FunctionActionType} →
+         * posted 的 {@link FunctionBackedRule}（勾选态取其既有映射行 target）→
+         * {@code functionId} 指向函数声明的形参逐个成行。
+         *
+         * <p>函数本身是配置 Action 前就落盘的独立实体（与对象类型同口径），所以
+         * 创建向导中途（Action 尚未落盘）候选依然可用——这点与对象规则依赖
+         * {@code loadActionDetail} 的半配置降级不同。全链渲染期降级：取不到函数或形参
+         * 就给空候选，绝不让映射表打不开。
+         */
+        static List<Pair<Option, IPluginStore.MultiDescribleElement>> buildFunctionRuleCandidates(
+                FunctionActionType functionType) {
+            try {
+                if (!(functionType.getRule() instanceof FunctionBackedRule functionRule)
+                        || StringUtils.isEmpty(functionRule.functionId)) {
+                    return Lists.newArrayList();
+                }
+                OntologyPluginMeta pluginMeta = OntologyPluginMeta.createPluginMeta();
+                com.qlangtech.tis.plugin.ontology.OntologyFunction function =
+                        Ontology.loadFunctionDetail(pluginMeta.getDomain(), functionRule.functionId);
+                if (!(function instanceof DefaultOntologyFunction defaultFunc)) {
+                    return Lists.newArrayList();
+                }
+                java.util.Set<String> selected = functionRule.parameterMappings == null
+                        ? java.util.Collections.emptySet()
+                        : functionRule.parameterMappings.stream()
+                        .map(PropertyMappingConfig::identityValue)
+                        .filter(StringUtils::isNotEmpty)
+                        .collect(java.util.stream.Collectors.toSet());
+                return buildFunctionParamCandidates(defaultFunc.getInputParameters(), selected);
+            } catch (Throwable t) {
+                // 渲染期降级：一个取不到的函数名不能让整张表单打不开
+                return Lists.newArrayList();
+            }
+        }
+
+        /**
+         * 形参声明 → 映射候选行（纯函数，供单测直测）：每行 target = 形参名，
+         * 默认来源 = 同名表单参数，勾选态取自 posted 规则既有映射行。
+         */
+        static List<Pair<Option, IPluginStore.MultiDescribleElement>> buildFunctionParamCandidates(
+                List<FunctionInputParameter> declaredParams,
+                java.util.Set<String> selected) {
+            List<Pair<Option, IPluginStore.MultiDescribleElement>> target = Lists.newArrayList();
+            if (declaredParams == null) {
+                return target;
+            }
+            for (FunctionInputParameter param : declaredParams) {
+                if (param == null || StringUtils.isEmpty(param.name)) {
+                    continue;
+                }
+                PropertyMappingConfig config = new PropertyMappingConfig();
+                config.target = param.name;
+                config.source = new FromParameterValueSource(param.name);
+                target.add(Pair.of(
+                        new Option(param.name).setChecked(selected.contains(param.name)),
+                        config
+                ));
+            }
+            return target;
         }
 
         /**

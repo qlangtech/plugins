@@ -90,7 +90,7 @@ public class FunctionMetadata extends OneStepOfMultiSteps implements IdentityNam
 
         @Override
         public Optional<BasicDesc> nextPluginDesc(OneStepOfMultiSteps current) {
-            return Optional.of(new FunctionImplementation.Desc());
+            return Optional.of(new FunctionParamsSpec.Desc());
         }
 
         @Override

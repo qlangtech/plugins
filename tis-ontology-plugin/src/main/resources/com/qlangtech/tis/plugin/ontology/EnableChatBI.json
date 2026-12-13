@@ -37,5 +37,9 @@
     "label": "追踪",
     "help": "Trace 日志相关参数配置（保留策略、自动清理等）",
     "dftVal": "Trace Config"
+  },
+  "executionModeConfig": {
+    "label": "执行模式",
+    "dftVal": "Auto"
   }
 }

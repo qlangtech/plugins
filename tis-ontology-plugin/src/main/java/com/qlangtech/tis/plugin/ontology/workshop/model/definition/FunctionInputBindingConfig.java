@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
  *
  * <p>行集<b>由宿主的 {@code functionId} 级联派生</b>（Shape-1 整表重建）：宿主 descriptor
  * 声明 {@code valueChangePipe("functionId", "inputs")}，render 把所选函数声明的形参
- * （{@code FunctionImplementation#inputParameters}）逐个映射成一行；前端按
+ * （{@code FunctionParamsSpec#inputParameters}）逐个映射成一行；前端按
  * {@link #identityValue()}（即 {@link #parameter}）匹配复用旧行实例，因此换选函数时
  * 同名形参上已选的变量绑定不会丢。enumerable set（见
  * {@link DftDescriptor#getEnumableSetCfg()}）保证手动添加也只能从函数声明的形参里勾选

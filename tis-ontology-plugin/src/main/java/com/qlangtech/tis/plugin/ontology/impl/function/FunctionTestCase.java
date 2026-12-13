@@ -34,12 +34,12 @@ import java.util.List;
 /**
  * Function 的测试用例行，供 {@code MULTI_DESCRIBLE_PLUGIN} 子表单渲染。
  *
- * <p>替代原先 {@link FunctionImplementation#testCases} 让用户手写 JSON 数组字符串的做法
+ * <p>替代原先 {@link FunctionParamsSpec#testCases} 让用户手写 JSON 数组字符串的做法
  * （违反工程 CLAUDE.md 原则一）。
  *
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/12/2
- * @see FunctionImplementation
+ * @see FunctionParamsSpec
  * @see TestCaseInput
  */
 public class FunctionTestCase implements Describable<FunctionTestCase>,

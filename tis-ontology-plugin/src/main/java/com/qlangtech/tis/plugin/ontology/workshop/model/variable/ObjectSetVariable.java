@@ -126,7 +126,7 @@ public class ObjectSetVariable extends WorkshopVariable {
         } else if (this.definitionConfig instanceof FunctionConfig funcCfg) {
             // FunctionConfig 确实在 VariableDefinitionConfig.TYPE_DEFINITIONS 的 OBJECT_SET 行里（保持不动），
             // 但函数输出的 schema 目前没有被建模：FunctionConfig 只有自由文本 functionId 与 inputs，
-            // FunctionImplementation.returnType 是标量白名单，没有任何本体对象类型的表达，
+            // FunctionParamsSpec.returnType 是标量白名单，没有任何本体对象类型的表达，
             // functionId 也未与 OntologyFunction 建立引用。因此这里取不到 List<OntologyProperty>，
             // 只能给出可执行的报错，引导用户改用对象集合定义，而不是返回一个静默的空列列表。
             throw new IllegalStateException("object set variable '" + this.getName() + "' is defined by function computation (functionId="
@@ -457,7 +457,7 @@ public class ObjectSetVariable extends WorkshopVariable {
         } else if (this.definitionConfig instanceof FunctionConfig funcCfg) {
             // FunctionConfig 确实在 VariableDefinitionConfig.TYPE_DEFINITIONS 的 OBJECT_SET 行里（保持不动），
             // 但函数输出的 schema 目前没有被建模：FunctionConfig 只有自由文本 functionId 与 inputs，
-            // FunctionImplementation.returnType 是标量白名单，没有任何本体对象类型的表达，
+            // FunctionParamsSpec.returnType 是标量白名单，没有任何本体对象类型的表达，
             // functionId 也未与 OntologyFunction 建立引用。因此这里取不到 List<OntologyProperty>，
             // 只能给出可执行的报错，引导用户改用对象集合定义，而不是返回一个静默的空列列表。
             throw new IllegalStateException("object set variable '" + this.getName() + "' is defined by function computation (functionId="

@@ -6,7 +6,6 @@ import com.qlangtech.tis.plugin.ontology.OntologyFunction;
 import com.qlangtech.tis.plugin.ontology.aggregation.AggregationCriteria;
 import com.qlangtech.tis.plugin.ontology.aggregation.AggregationResult;
 import com.qlangtech.tis.plugin.ontology.impl.function.DefaultOntologyFunction;
-import com.qlangtech.tis.plugin.ontology.impl.function.FunctionInputParameter;
 import com.qlangtech.tis.plugin.ontology.workshop.exception.VariableNotFoundException;
 import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopVariable;
 import com.qlangtech.tis.plugin.ontology.workshop.model.definition.FunctionConfig;
@@ -15,8 +14,6 @@ import com.qlangtech.tis.plugin.ontology.workshop.model.definition.ObjectSetAggr
 import com.qlangtech.tis.plugin.ontology.workshop.model.definition.SQLQueryConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.model.definition.VariableDefinitionConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.model.variable.ObjectSetVariable;
-import groovy.lang.Binding;
-import groovy.lang.GroovyShell;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -170,19 +167,10 @@ public class VariableComputationService {
         }
 
         Map<String, Object> params = buildFunctionParams(config, context);
-        // 函数签名在变量配置保存后又新增了形参的场景：配置行缺落，补 null 保证脚本里
-        // 引用该形参拿到的是确定的 null 而不是 MissingPropertyException
-        if (defaultFunc.getInputParameters() != null) {
-            for (FunctionInputParameter param : defaultFunc.getInputParameters()) {
-                if (param != null && StringUtils.isNotEmpty(param.name)
-                        && !params.containsKey(param.name)) {
-                    params.put(param.name, null);
-                }
-            }
-        }
+        // 已声明形参缺失补 null 的保底已内聚到 IOntologyFunctionInvoker#invoke 实现
 
         logger.info("compute workshop variable value by function:'{}', params:{}", functionId, params.keySet());
-        return jsonSafeValue(executeFunctionCode(defaultFunc.getImplementationCode(), params));
+        return jsonSafeValue(invokeFunction(defaultFunc, params));
     }
 
     /**
@@ -210,21 +198,11 @@ public class VariableComputationService {
     }
 
     /**
-     * 执行函数实现代码（Groovy）。
-     *
-     * <p><b>调用约定</b>：形参以同名变量注入脚本绑定（含取值为 null 的未绑定形参），
-     * 脚本<b>最后一个表达式的值</b>即返回值（{@code evaluate} 语义，{@code return} 与
-     * 尾表达式皆可）。实现在独立线程评估并限时（{@link #SCRIPT_TIMEOUT_MS}），死循环
-     * 脚本按超时收敛为可执行报错。
+     * 通过 {@link com.qlangtech.tis.plugin.ontology.IOntologyFunctionInvoker#invoke} 执行函数，
+     * 独立线程评估并限时（{@link #SCRIPT_TIMEOUT_MS}），死循环脚本按超时收敛为可执行报错。
      */
-    static Object executeFunctionCode(String code, Map<String, Object> params) {
-        if (StringUtils.isBlank(code)) {
-            throw new IllegalStateException("function implementation code is blank, nothing to execute");
-        }
-        Binding binding = new Binding();
-        params.forEach(binding::setVariable);
-
-        Future<Object> future = groovyExecutor.submit(() -> new GroovyShell(binding).evaluate(code));
+    static Object invokeFunction(DefaultOntologyFunction function, Map<String, Object> params) {
+        Future<Object> future = groovyExecutor.submit(() -> function.invoke(params));
         try {
             return future.get(SCRIPT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {

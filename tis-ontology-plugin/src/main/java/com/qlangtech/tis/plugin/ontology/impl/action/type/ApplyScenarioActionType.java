@@ -19,7 +19,6 @@
 package com.qlangtech.tis.plugin.ontology.impl.action.type;
 
 import com.google.common.collect.Lists;
-import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.ontology.impl.action.rule.OntologyActionRule;
 import com.qlangtech.tis.plugin.ontology.impl.action.rule.RuleGroup;
@@ -64,7 +63,7 @@ public class ApplyScenarioActionType extends ActionType {
         return Lists.newArrayList();
     }
 
-    @TISExtension
+   // @TISExtension
     public static class DefaultDescriptor extends BaseActionTypeDescriptor {
 
         @Override

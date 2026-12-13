@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
  *
  * <p>{@link #inputs} 的行集由 {@code functionId} 级联派生（descriptor 构造器里的
  * {@code valueChangePipe}，Shape-1 整表重建）：换选函数时按所选函数声明的形参
- * （{@code FunctionImplementation#inputParameters}）重建绑定行，行元素是
+ * （{@code FunctionParamsSpec#inputParameters}）重建绑定行，行元素是
  * {@link FunctionInputBindingConfig}——其中 {@code parameter} 即行 identity，
  * 因此同名形参上已选的源变量在重建后保留。
  *

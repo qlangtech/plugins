@@ -21,12 +21,15 @@ package com.qlangtech.tis.plugin.ontology.impl.function;
 import com.qlangtech.tis.extension.MultiStepsSupportHostDescriptor;
 import com.qlangtech.tis.extension.OneStepOfMultiSteps;
 import com.qlangtech.tis.extension.TISExtension;
+import com.qlangtech.tis.plugin.ontology.IOntologyFunctionInvoker;
 import com.qlangtech.tis.plugin.ontology.Ontology;
 import com.qlangtech.tis.plugin.ontology.OntologyFunction;
 import com.qlangtech.tis.plugin.ontology.OntologyType;
 import com.qlangtech.tis.util.IPluginContext;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 默认的 Ontology Function 实现
@@ -38,7 +41,8 @@ import java.util.List;
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/9/6
  * @see FunctionMetadata
- * @see FunctionImplementation
+ * @see FunctionParamsSpec
+ * @see FunctionBody
  */
 public class DefaultOntologyFunction extends OntologyFunction {
 
@@ -64,10 +68,17 @@ public class DefaultOntologyFunction extends OntologyFunction {
     }
 
     /**
-     * 获取第二步（Implementation）
+     * 获取第二步（ParamsSpec：形参 + 返回类型）
      */
-    private FunctionImplementation getImplementation() {
-        return (FunctionImplementation) getMultiStepsSavedItems()[1];
+    private FunctionParamsSpec getParamsSpec() {
+        return (FunctionParamsSpec) getMultiStepsSavedItems()[1];
+    }
+
+    /**
+     * 获取第三步（Body：实现代码 + 测试用例）
+     */
+    private FunctionBody getBody() {
+        return (FunctionBody) getMultiStepsSavedItems()[2];
     }
 
     @Override
@@ -103,28 +114,55 @@ public class DefaultOntologyFunction extends OntologyFunction {
      * 获取输入参数定义列表
      */
     public List<FunctionInputParameter> getInputParameters() {
-        return getImplementation().inputParameters;
+        return getParamsSpec().inputParameters;
     }
 
     /**
      * 获取返回类型
      */
     public OntologyType getReturnType() {
-        return getImplementation().returnType;
+        return getParamsSpec().returnType;
     }
 
     /**
      * 获取函数实现代码（Groovy）
      */
     public String getImplementationCode() {
-        return getImplementation().implementation;
+        return getBody().implementation;
     }
 
     /**
      * 获取测试用例列表（可选）
      */
     public List<FunctionTestCase> getTestCases() {
-        return getImplementation().testCases;
+        return getBody().testCases;
+    }
+
+    /**
+     * 运行时执行函数。
+     *
+     * <p><b>执行机制</b>：用户输入的实现代码（{@link #getImplementationCode()}）是动态编译
+     * 出的 Groovy 类中 {@code invoke(Map<String, Object> params)} 方法的<b>方法体</b>（该类
+     * 继承 {@link AdapterOntologyFunctionInvoker}）。编译产物缓存在持有实现代码的
+     * {@link FunctionBody} 步骤实例上（见 {@code FunctionBody#getInvoker}），运行期执行与
+     * 向导保存前的测试用例实测共用同一份缓存；函数更新（plugin store 换新实例，或实现代码
+     * 变更）时旧编译实例销毁并重编译。
+     *
+     * <p><b>函数体编写契约</b>：
+     * <ul>
+     * <li>形参经 {@code params} map 访问：{@code params.形参名} 或 {@code params['形参名']}；
+     *     未绑定的形参取值为 {@code null}（map 缺键语义，不会抛 MissingPropertyException）。</li>
+     * <li>方法体<b>尾表达式的值</b>即返回值（{@code return} 与尾表达式皆可）。</li>
+     * <li>方法体内不能出现 {@code import} 语句（Groovy 语法限制，import 只能在类级别声明），
+     *     引用外部类请用全限定名，如 {@code java.time.LocalDate.now()}。</li>
+     * <li>方法体内可用 {@code getWorkshop()} 访问当前 workshop module。</li>
+     * </ul>
+     *
+     * <p>超时/异步等执行策略由调用方负责（契约见 {@link IOntologyFunctionInvoker}）。
+     */
+    @Override
+    public Object invoke(Map<String, Object> params) {
+        return getBody().getInvoker().invoke(params != null ? params : Collections.emptyMap());
     }
 
     @Override
@@ -160,7 +198,8 @@ public class DefaultOntologyFunction extends OntologyFunction {
         public List<OneStepOfMultiSteps.BasicDesc> getStepDescriptionList() {
             return List.of(
                 new FunctionMetadata.Desc(),
-                new FunctionImplementation.Desc()
+                new FunctionParamsSpec.Desc(),
+                new FunctionBody.Desc()
             );
         }
 

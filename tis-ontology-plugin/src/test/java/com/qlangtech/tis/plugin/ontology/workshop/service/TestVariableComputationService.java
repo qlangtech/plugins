@@ -5,6 +5,7 @@ import com.qlangtech.tis.ibatis.RowMap;
 import com.qlangtech.tis.plugin.ontology.AggregationFunc;
 import com.qlangtech.tis.plugin.ontology.aggregation.AggregationCriteria;
 import com.qlangtech.tis.plugin.ontology.aggregation.AggregationResult;
+import com.qlangtech.tis.plugin.ontology.impl.function.DefaultOntologyFunction;
 import com.qlangtech.tis.plugin.ontology.workshop.model.WorkshopVariable;
 import com.qlangtech.tis.plugin.ontology.workshop.model.definition.FunctionConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.model.definition.FunctionInputBindingConfig;
@@ -133,7 +134,7 @@ public class TestVariableComputationService {
     }
 
     // ==================================================================
-    // executeFunctionCode（Groovy）
+    // invokeFunction（Groovy，经 IOntologyFunctionInvoker 契约执行）
     // ==================================================================
 
     @Test
@@ -141,21 +142,22 @@ public class TestVariableComputationService {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("a", 1);
         params.put("b", 2);
-        Assert.assertEquals(3, VariableComputationService.executeFunctionCode("a + b", params));
+        Assert.assertEquals(3, VariableComputationService.invokeFunction(
+                functionWithCode("a + b"), params));
     }
 
     @Test
     public void explicitReturnAndNullBindingWork() {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("a", null);
-        Assert.assertEquals("empty", VariableComputationService.executeFunctionCode(
-                "return a == null ? 'empty' : String.valueOf(a)", params));
+        Assert.assertEquals("empty", VariableComputationService.invokeFunction(
+                functionWithCode("return a == null ? 'empty' : String.valueOf(a)"), params));
     }
 
     @Test
     public void scriptFailureIsWrappedAsIllegalState() {
         try {
-            VariableComputationService.executeFunctionCode("throw new RuntimeException('boom')",
+            VariableComputationService.invokeFunction(functionWithCode("throw new RuntimeException('boom')"),
                     Collections.emptyMap());
             Assert.fail("IllegalStateException expected");
         } catch (IllegalStateException e) {
@@ -166,11 +168,39 @@ public class TestVariableComputationService {
     @Test
     public void blankCodeIsRejected() {
         try {
-            VariableComputationService.executeFunctionCode("   ", Collections.emptyMap());
+            VariableComputationService.invokeFunction(functionWithCode("   "), Collections.emptyMap());
             Assert.fail("IllegalStateException expected");
         } catch (IllegalStateException e) {
             Assert.assertTrue(e.getMessage().contains("blank"));
         }
+    }
+
+    /**
+     * 只含实现代码的最小函数实例（stepsPlugin 反射注入，裸单测无插件扫描上下文，
+     * 先例 {@code TestActionRelevantPayload#setSteps}）。
+     */
+    private static DefaultOntologyFunction functionWithCode(String code) {
+        com.qlangtech.tis.plugin.ontology.impl.function.FunctionMetadata metadata =
+                new com.qlangtech.tis.plugin.ontology.impl.function.FunctionMetadata();
+        metadata.name = "f_" + System.nanoTime();
+        metadata.displayName = "测试函数";
+        metadata.description = "unit test";
+        com.qlangtech.tis.plugin.ontology.impl.function.FunctionParamsSpec paramsSpec =
+                new com.qlangtech.tis.plugin.ontology.impl.function.FunctionParamsSpec();
+        com.qlangtech.tis.plugin.ontology.impl.function.FunctionBody body =
+                new com.qlangtech.tis.plugin.ontology.impl.function.FunctionBody();
+        body.implementation = code;
+        DefaultOntologyFunction function = new DefaultOntologyFunction();
+        try {
+            java.lang.reflect.Field field = com.qlangtech.tis.plugin.ontology.OntologyFunction.class
+                    .getDeclaredField("stepsPlugin");
+            field.setAccessible(true);
+            field.set(function, new com.qlangtech.tis.extension.OneStepOfMultiSteps[]
+                    {metadata, paramsSpec, body});
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        return function;
     }
 
     // ==================================================================

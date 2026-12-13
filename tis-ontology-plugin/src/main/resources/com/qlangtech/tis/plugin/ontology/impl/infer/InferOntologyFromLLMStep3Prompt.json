@@ -6,5 +6,20 @@
     "dftVal": "com.qlangtech.tis.plugin.ontology.impl.infer.OntologyResourceInferenceConfig.linkerType.getPrompt()",
     "style": "codemirror",
     "mode": "text/markdown"
+  },
+  "enableDataValidation": {
+    "label": "启用数据校验",
+    "help": "对 LLM 推断出的外键关系执行真实数据校验（distinct 值包含率比对 + 试 join），判定结果（已验证/存疑/已跳过）会在 Linker 复核列表中展示。开启后推导结果由「AI 说了算」变为「AI 提议、数据作证」，人工把关时更有依据",
+    "dftVal": true
+  },
+  "autoDeselectWeak": {
+    "label": "自动剔除存疑项",
+    "help": "开启时保存阶段自动跳过判定为「存疑」的候选关系（等价于人工反选）；关闭时反选权留给人工，在复核列表中自行取舍",
+    "dftVal": false
+  },
+  "llmCoincidenceJudge": {
+    "label": "巧合命中启用语义仲裁",
+    "help": "候选关系的 key 列取值稠密且两侧列名无关联词时（值域证据可能是巧合），由只看名字与描述的二次语义判断确认是否保留；关闭时此类候选直接判「存疑」。仅在「启用数据校验」开启时生效",
+    "dftVal": false
   }
 }

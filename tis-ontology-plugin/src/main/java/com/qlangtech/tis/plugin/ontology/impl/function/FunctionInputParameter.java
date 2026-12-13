@@ -33,7 +33,7 @@ import java.util.List;
 /**
  * Function 的输入参数定义行，供 {@code MULTI_DESCRIBLE_PLUGIN} 子表单渲染。
  *
- * <p>替代原先 {@link FunctionImplementation#inputParameters} 让用户手写 JSON 数组字符串的做法
+ * <p>替代原先 {@link FunctionParamsSpec#inputParameters} 让用户手写 JSON 数组字符串的做法
  * （违反工程 CLAUDE.md 原则一）。
  *
  * <p>parameterName 使用 {@code identity_strict} 约束（不允许连字符、不以数字开头），
@@ -41,7 +41,7 @@ import java.util.List;
  *
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/12/2
- * @see FunctionImplementation
+ * @see FunctionParamsSpec
  */
 public class FunctionInputParameter implements Describable<FunctionInputParameter>,
         IPluginStore.MultiDescribleElement {

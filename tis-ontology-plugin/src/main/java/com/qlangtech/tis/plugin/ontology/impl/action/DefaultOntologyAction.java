@@ -38,13 +38,16 @@ import com.qlangtech.tis.plugin.ontology.impl.action.rule.CreateObjectRule;
 import com.qlangtech.tis.plugin.ontology.impl.action.rule.DeleteLinkRule;
 import com.qlangtech.tis.plugin.ontology.impl.action.rule.DeleteObjectRule;
 import com.qlangtech.tis.plugin.ontology.impl.action.rule.FunctionBackedRule;
+import com.qlangtech.tis.plugin.ontology.impl.action.rule.FromParameterValueSource;
 import com.qlangtech.tis.plugin.ontology.impl.action.rule.ModifyObjectRule;
 import com.qlangtech.tis.plugin.ontology.impl.action.rule.OntologyActionRule;
 import com.qlangtech.tis.plugin.ontology.impl.action.rule.PropertyMappingConfig;
 import com.qlangtech.tis.plugin.ontology.impl.action.rule.RuleType;
 import com.qlangtech.tis.plugin.ontology.impl.action.type.ActionType;
+import com.qlangtech.tis.plugin.ontology.impl.action.type.FunctionActionType;
 import com.qlangtech.tis.plugin.ontology.impl.action.type.LinkActionType;
 import com.qlangtech.tis.plugin.ontology.impl.action.type.ObjectActionType;
+import com.qlangtech.tis.plugin.ontology.impl.action.type.SideEffectActionType;
 import com.qlangtech.tis.plugin.ontology.impl.objtype.ObjectSetRowQuery;
 import com.qlangtech.tis.runtime.module.misc.FormVaildateType;
 import com.qlangtech.tis.runtime.module.misc.IControlMsgHandler;
@@ -200,6 +203,58 @@ public class DefaultOntologyAction extends OntologyAction {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * 本 Action 是否「无表单语义」：全部规则都不需要用户在运行时表单里输入。
+     *
+     * <p>判定按规则类型：
+     * <ul>
+     * <li>{@link FunctionActionType}：形参映射全部来自非表单来源（{@code LiteralValueSource} /
+     *     {@code CurrentTimeValueSource} 等写死或系统值）时不需要表单；只要有一条映射引用
+     *     表单参数值（{@link FromParameterValueSource}）就需要；</li>
+     * <li>{@link SideEffectActionType}（通知 / Webhook）：收件人、URL 等都在规则里配置，
+     *     不取表单值；</li>
+     * <li>其余（Object / Link / Interface / ADVANCED）：字段填写、对象 / 链接身份选择
+     *     都发生在运行时表单 → 需要表单（保守判定，新规则类别默认落入此类）。</li>
+     * </ul>
+     *
+     * <p>workshop 按钮触发时经 {@code DefaultDesc#httpProcess} 的 {@code resolveRuntimeForm}
+     * 把本判定下发（{@code formless} 标志），前端据此跳过表单模态直接执行——无表单 Action
+     * 是一颗纯按钮，弹「尚未配置参数池」报错是死胡同。
+     */
+    public boolean isFormless() {
+        for (ActionType actionType : getActionTypes()) {
+            if (actionType == null) {
+                continue;
+            }
+            if (actionType instanceof FunctionActionType functionActionType) {
+                if (hasFormParameterMapping(functionActionType.getRule())) {
+                    return false;
+                }
+                continue;
+            }
+            if (actionType instanceof SideEffectActionType) {
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 函数规则的形参映射里是否存在「引用表单参数值」的行（有即意味着该规则需要运行时表单）。
+     */
+    private static boolean hasFormParameterMapping(OntologyActionRule rule) {
+        if (!(rule instanceof FunctionBackedRule functionRule) || functionRule.parameterMappings == null) {
+            return false;
+        }
+        for (PropertyMappingConfig mapping : functionRule.parameterMappings) {
+            if (mapping != null && mapping.source instanceof FromParameterValueSource) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -512,6 +567,22 @@ public class DefaultOntologyAction extends OntologyAction {
                     paramGetter.setBizResult(context,
                             linkActionType.resolveTargetOptions(ontologyName, targetParamPool, limit));
                 }
+                case "executeFormlessAction" -> {
+                    // workshop 按钮组直执行无表单 Action：全部规则都不需要用户输入（见
+                    // {@link #isFormless()}）时点按钮即执行，不经参数池表单。
+                    // 服务端守卫：规则组合必须仍为 formless（防前端绕过 / 保存后配置变更的竞态）。
+                    if (!defaultAction.isFormless()) {
+                        throw new IllegalStateException("Action '" + actionName
+                                + "' 含需要用户输入的规则（Object/Link/Interface 或引用表单参数的 Function 映射），"
+                                + "必须经运行时表单执行");
+                    }
+                    // 无表单实例：Function 规则的表单源映射取空（{@code getPluginPropertyVals(null)}
+                    // 返回空映射）；无对象规则 → validatePropertyCoverage 在 hasPropertyMappings
+                    // 短路里天然跳过。SideEffect 规则的执行通道尚未接入时由其自身显式报错。
+                    executeActionTypes(actionTypes, null, false, java.util.Collections.emptyList());
+                    result.put("message", "执行成功");
+                    paramGetter.setBizResult(context, result);
+                }
                 case "resolveRuntimeForm" -> {
                     // workshop 按钮组打开运行时表单：参数池已落盘，直接读 form/ 落盘产物还原
                     // descriptor 回传（与 executeAction 执行链路同源，生成器代码升级不漂移），
@@ -534,6 +605,9 @@ public class DefaultOntologyAction extends OntologyAction {
                     result.put("successMessage", Optional.ofNullable(paramPool)
                             .map(p -> p.successMessage).flatMap(CustomizeContent::content).orElse(null));
                     result.put("ridFieldName", defaultAction.resolveObjectIdentityParam(paramMeta));
+                    // 规则组合无表单语义（全部为自足的函数 / 副作用规则）时置 true：前端据此跳过
+                    // 表单模态直接执行——无表单 Action 是一颗纯按钮，弹参数池报错是死胡同
+                    result.put("formless", defaultAction.isFormless());
                     // 规则类型决定前端模态框的提交语义：DELETE_OBJECT / DELETE_LINK 时换成危险按钮
                     // 并携带 deleteConfirmed，其余规则保持普通「提交」。
                     // 多规则下取「最能代表本次提交危险程度」的那条，见 resolveDrivingRule。

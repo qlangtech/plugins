@@ -19,7 +19,6 @@
 package com.qlangtech.tis.plugin.ontology.impl.action.type;
 
 import com.google.common.collect.Lists;
-import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
@@ -84,7 +83,7 @@ public class InterfaceActionType extends ActionType {
         return interfaceRule;
     }
 
-    @TISExtension
+   // @TISExtension
     public static class DefaultDescriptor extends BaseActionTypeDescriptor {
 
         @Override

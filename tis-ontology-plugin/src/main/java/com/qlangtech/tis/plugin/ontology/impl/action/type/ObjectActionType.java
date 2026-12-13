@@ -695,6 +695,11 @@ public class ObjectActionType extends ActionType {
      * 读取口径；链接规则与对象规则的表单来源相同。
      */
     static Map<String, Object> getPluginPropertyVals(Describable<?> plugin) {
+        if (plugin == null) {
+            // 无表单语义的 Action（DefaultOntologyAction#isFormless）直执行时没有表单实例：
+            // 空映射语义 = 全部映射行走非表单来源 / 缺省值
+            return new LinkedHashMap<>();
+        }
         Descriptor<?> desc = Objects.requireNonNull(plugin.getDescriptor()
                 , "plugin descriptor can not be null:" + plugin.getClass().getName());
         // 用 LinkedHashMap 保住字段声明顺序，保证 SQL 列序与参数绑定顺序一致

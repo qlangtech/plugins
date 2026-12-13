@@ -1,0 +1,10 @@
+{
+  "implementation": {
+    "label": "实现代码",
+    "help": "invoke(Map params) 方法体：形参经 params.形参名 访问，尾表达式的值即返回值；方法体内不能写 import，引用外部类用全限定名"
+  },
+  "testCases": {
+    "label": "测试用例",
+    "help": "函数的测试用例列表，可选。每个用例包含用例名和一组参数输入值"
+  }
+}

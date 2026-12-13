@@ -77,6 +77,17 @@ public class SideEffectActionType extends ActionType {
         return sideEffectRule;
     }
 
+    /**
+     * 副作用规则的执行通道尚未接入（通知发送 / Webhook 调用的机器还没有建：通道类只承载
+     * 配置，{@code AdapterRuleVisitor} 的 {@code visit(NotificationRule/WebhookRule)} 也是空壳）。
+     * 显式报错而不是继承基类的 {@code UnsupportedOperationException}——无表单 Action
+     * 直执行时用户能看到可理解的提示，而不是莫名的反射栈。
+     */
+    @Override
+    public void executeActionRule(com.qlangtech.tis.extension.Describable<?> plugin) {
+        throw new IllegalStateException("SideEffect 规则（通知 / Webhook）的执行通道尚未接入，请等待后续版本支持");
+    }
+
     @TISExtension
     public static class DefaultDescriptor extends BaseActionTypeDescriptor {
 

@@ -131,7 +131,7 @@ public class GanttLayer implements Describable<GanttLayer>, Serializable, IPlugi
      * 否则返回可直接展示给用户的错误描述，合法返回 {@code null}。
      *
      * <p>判据与文案范式照抄 {@code TimelineLayer.timestampFieldTypeViolation}。消费方：
-     * 保存期 {@code validateAll}（红字挂具体字段）、取数期 {@code fetchLayer} 兜底、单测
+     * 保存期 {@code validateMultiDescribleElement}（红字挂具体字段）、取数期 {@code fetchLayer} 兜底、单测
      * （Mockito 直构 {@link OntologyProperty} 三分支）。属性不在清单里时返回 {@code null}：
      * 属性被删/改名是另一个错误域，不越权拦截。
      */
@@ -251,12 +251,12 @@ public class GanttLayer implements Describable<GanttLayer>, Serializable, IPlugi
          * 保存期校验：按 eventType 实现对时间属性做时间型类型校验；
          * {@code noEndMode = USE_FALLBACK} 时 {@code fallbackEndVar} 必填。
          *
-         * <p>宽跳过口径同 {@code TimelineLayer.validateAll}：数据源变量被删/类型不符时
+         * <p>宽跳过口径同 {@code TimelineLayer.validateMultiDescribleElement}：数据源变量被删/类型不符时
          * 不在这里拦（取数期会报），保存期越权拦截会把无关编辑也堵死。
          */
         @Override
-        protected boolean validateAll(IControlMsgHandler msgHandler, Context context,
-                                      PostFormVals postFormVals) {
+        protected boolean validateMultiDescribleElement(IControlMsgHandler msgHandler, Context context,
+                                                        PostFormVals postFormVals) {
             GanttLayer layer = postFormVals.newInstance();
             if (StringUtils.isBlank(layer.dataSourceVar)) {
                 return true;

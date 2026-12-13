@@ -156,7 +156,7 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
      * {@link OntologyType#TIMESTAMP}），否则返回可直接展示给用户的错误描述，合法返回 {@code null}。
      *
      * <p>判据与文案范式照抄 {@code AggregationPushdownPlanner#checkTemporalX}。三个消费方共用
-     * 本谓词：保存期 {@code validateAll}（红字挂 timestampField）、取数期 {@code fetchLayer}
+     * 本谓词：保存期 {@code validateMultiDescribleElement}（红字挂 timestampField）、取数期 {@code fetchLayer}
      * （兜住绕过表单直调与属性事后改型）、单测（Mockito 直构 {@link OntologyProperty} 三分支）。
      *
      * <p>属性不在清单里时返回 {@code null}：属性被删/改名是另一个错误域（级联候选会把它
@@ -305,8 +305,8 @@ public class TimelineLayer implements Describable<TimelineLayer>, Serializable, 
          * （嵌套 Describable 自带 validateAll，红字挂到具体字段）。
          */
         @Override
-        protected boolean validateAll(IControlMsgHandler msgHandler, Context context,
-                                      PostFormVals postFormVals) {
+        protected boolean validateMultiDescribleElement(IControlMsgHandler msgHandler, Context context,
+                                                        PostFormVals postFormVals) {
             TimelineLayer layer = postFormVals.newInstance();
             if (StringUtils.isBlank(layer.dataSourceVar) || StringUtils.isBlank(layer.timestampField)) {
                 // 必填校验已管空值，类型核对无对象

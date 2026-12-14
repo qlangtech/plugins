@@ -6,5 +6,9 @@
   },
   "from": {
     "enum": "com.qlangtech.tis.plugin.datax.transformer.impl.CopyValUDF.fromColsCandidate():uncache_true"
+  },
+  "valTransform": {
+    "label": "值转化",
+    "help": "拷贝时对 from 列值做内容转化（如把日期格式化为指定格式字符串，可用作时间分区字段）；不设置则原值拷贝"
   }
 }

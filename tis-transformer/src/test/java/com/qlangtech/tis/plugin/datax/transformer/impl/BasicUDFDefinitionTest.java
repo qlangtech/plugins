@@ -117,7 +117,10 @@ public abstract class BasicUDFDefinitionTest<T extends UDFDefinition> implements
                 , UnderlineUtils.addUnderline(pluginClass.getSimpleName())
                         + "/descriptor.json");
 
-        Mockito.verify(dsMetaPlugin).getContextTableColsStream(Mockito.any(SuFormProperties.SuFormGetterContext.class));
+        // from 枚举脚本（fromColsCandidate）在 descriptor json 生成过程中会被求值多次，
+        // 这里只验证测试夹具使 getContextTableColsStream 可达，不锁次数
+        Mockito.verify(dsMetaPlugin, Mockito.atLeastOnce())
+                .getContextTableColsStream(Mockito.any(SuFormProperties.SuFormGetterContext.class));
     }
 
     @Test

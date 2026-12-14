@@ -1,0 +1,7 @@
+{
+  "dateFormat": {
+    "label": "日期格式",
+    "dftVal": "yyyy_MM_dd",
+    "help": "目标字符串格式，从枚举中选择（如 yyyy-MM-dd 按天、yyyy-MM 按月、ISO 周 2026-W51），可用于 Paimon 时间分区字段；仅支持 date/datetime/timestamp 类型列，其他类型运行期报错"
+  }
+}

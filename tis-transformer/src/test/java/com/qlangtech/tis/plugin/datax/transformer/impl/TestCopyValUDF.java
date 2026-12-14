@@ -21,15 +21,19 @@ package com.qlangtech.tis.plugin.datax.transformer.impl;
 import com.alibaba.datax.common.element.Column;
 import com.alibaba.datax.common.element.Record;
 import com.qlangtech.tis.common.utils.Assert;
+import com.qlangtech.tis.datax.TimeFormat;
 import com.qlangtech.tis.plugin.datax.transformer.OutputParameter;
 import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
+import com.qlangtech.tis.plugin.datax.transformer.impl.valtransform.DateTimeFormatValTransform;
 import com.qlangtech.tis.plugin.datax.transformer.jdbcprop.TargetColType;
 import com.qlangtech.tis.plugin.ds.DataType;
 import org.apache.commons.collections.CollectionUtils;
 import org.junit.Test;
 import org.mockito.Mockito;
 
+import java.util.Calendar;
 import java.util.Collections;
+import java.util.GregorianCalendar;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -83,6 +87,77 @@ public class TestCopyValUDF extends BasicUDFDefinitionTest<CopyValUDF> {
 
         Mockito.verify(record).getColumn(userId);
         Mockito.verify(record, Mockito.times(1)).setColumn(addedField, usrIdCol);
+    }
+
+    /**
+     * 设置了 DateTime Format 值转化：日期列被格式化后经 setString 写入 to 列
+     */
+    @Test
+    public void testEvaluateWithDateTimeFormat() {
+        CopyValUDF cpValueUDF = this.createTransformerUDF();
+        DateTimeFormatValTransform transform = new DateTimeFormatValTransform();
+        transform.dateFormat = TimeFormat.yyyy_MM_dd;
+        cpValueUDF.valTransform = transform;
+
+        Record record = Mockito.mock(Record.class, Mockito.withSettings().name("record"));
+        Column usrIdCol = Mockito.mock(Column.class, Mockito.withSettings().name("userIdCol"));
+        Mockito.when(usrIdCol.getType()).thenReturn(Column.Type.DATE);
+        Mockito.when(usrIdCol.asDate()).thenReturn(new GregorianCalendar(2024, Calendar.JUNE, 10, 10, 30).getTime());
+        Mockito.when(record.getColumn(userId)).thenReturn(usrIdCol);
+        cpValueUDF.evaluate(record);
+
+        Mockito.verify(record).getColumn(userId);
+        Mockito.verify(record, Mockito.times(1)).setString(addedField, "2024-06-10");
+    }
+
+    /**
+     * from 列取值为空（null）→ 走原值拷贝路径透传，不走值转化
+     */
+    @Test
+    public void testEvaluateNullFromValPassthrough() {
+        CopyValUDF cpValueUDF = this.createTransformerUDF();
+        DateTimeFormatValTransform transform = new DateTimeFormatValTransform();
+        transform.dateFormat = TimeFormat.yyyy_MM_dd;
+        cpValueUDF.valTransform = transform;
+
+        Record record = Mockito.mock(Record.class, Mockito.withSettings().name("record"));
+        Mockito.when(record.getColumn(userId)).thenReturn(null);
+        cpValueUDF.evaluate(record);
+
+        Mockito.verify(record, Mockito.times(1)).setColumn(addedField, null);
+    }
+
+    /**
+     * 空值列（NULL Column）→ 转化结果为 null，与原值拷贝同路径透传
+     */
+    @Test
+    public void testEvaluateNullColumnTypePassthrough() {
+        CopyValUDF cpValueUDF = this.createTransformerUDF();
+        DateTimeFormatValTransform transform = new DateTimeFormatValTransform();
+        transform.dateFormat = TimeFormat.yyyy_MM_dd;
+        cpValueUDF.valTransform = transform;
+
+        Record record = Mockito.mock(Record.class, Mockito.withSettings().name("record"));
+        Column usrIdCol = Mockito.mock(Column.class, Mockito.withSettings().name("userIdCol"));
+        Mockito.when(usrIdCol.getType()).thenReturn(Column.Type.NULL);
+        Mockito.when(record.getColumn(userId)).thenReturn(usrIdCol);
+        cpValueUDF.evaluate(record);
+
+        Mockito.verify(record, Mockito.times(1)).setColumn(addedField, usrIdCol);
+    }
+
+    /**
+     * 设置了值转化后 literia 追加一条 valTransform 描述
+     */
+    @Test
+    public void testLiteriaWithTransform() {
+        CopyValUDF cpValueUDF = this.createTransformerUDF();
+        DateTimeFormatValTransform transform = new DateTimeFormatValTransform();
+        transform.dateFormat = TimeFormat.yyyy_MM_dd;
+        cpValueUDF.valTransform = transform;
+
+        List<UDFDesc> literia = cpValueUDF.getLiteria();
+        Assert.assertEquals(3, literia.size());
     }
 
     @Override

@@ -45,127 +45,9 @@
 								"type":{
 									"columnSize":-1,
 									"decimalDigits":-1,
-									"type":5,
-									"typeDesc":"smallint",
-									"typeName":"SMALLINT"
-								}
-							},
-							{
-								"colsSizeRange":{
-									"max":4000,
-									"min":1
-								},
-								"containColSize":true,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":1000,
-									"decimalDigits":-1,
-									"type":-3,
-									"typeDesc":"blob(1000)",
-									"typeName":"VARBINARY"
-								}
-							},
-							{
-								"containColSize":false,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":-1,
-									"decimalDigits":-1,
 									"type":-6,
 									"typeDesc":"tinyint",
 									"typeName":"TINYINT"
-								}
-							},
-							{
-								"containColSize":false,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":-1,
-									"decimalDigits":-1,
-									"type":91,
-									"typeDesc":"date",
-									"typeName":"DATE"
-								}
-							},
-							{
-								"containColSize":false,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":-1,
-									"decimalDigits":-1,
-									"type":92,
-									"typeDesc":"time",
-									"typeName":"TIME"
-								}
-							},
-							{
-								"containColSize":false,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":2147483647,
-									"decimalDigits":-1,
-									"type":-16,
-									"typeDesc":"varchar(2147483647)",
-									"typeName":"LONGNVARCHAR"
-								}
-							},
-							{
-								"containColSize":false,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":-1,
-									"decimalDigits":-1,
-									"type":6,
-									"typeDesc":"float",
-									"typeName":"FLOAT"
-								}
-							},
-							{
-								"containColSize":false,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":-1,
-									"decimalDigits":-1,
-									"type":-7,
-									"typeDesc":"bit",
-									"typeName":"BIT"
-								}
-							},
-							{
-								"containColSize":false,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":2147483647,
-									"decimalDigits":-1,
-									"type":-1,
-									"typeDesc":"varchar(2147483647)",
-									"typeName":"LONGVARCHAR"
-								}
-							},
-							{
-								"containColSize":false,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":-1,
-									"decimalDigits":-1,
-									"type":1,
-									"typeDesc":"varchar(-1)",
-									"typeName":"CHAR"
-								}
-							},
-							{
-								"colsSizeRange":{
-									"max":2000,
-									"min":1
-								},
-								"containColSize":true,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":1000,
-									"decimalDigits":-1,
-									"type":2004,
-									"typeDesc":"blob(1000)",
-									"typeName":"BLOB"
 								}
 							},
 							{
@@ -181,88 +63,6 @@
 									"type":-4,
 									"typeDesc":"blob(1000)",
 									"typeName":"LONGVARBINARY"
-								}
-							},
-							{
-								"colsSizeRange":{
-									"max":2000,
-									"min":1
-								},
-								"containColSize":true,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":32,
-									"decimalDigits":-1,
-									"type":1111,
-									"typeDesc":"varchar(32)",
-									"typeName":"OTHER"
-								}
-							},
-							{
-								"colsSizeRange":{
-									"max":2000,
-									"min":1
-								},
-								"containColSize":true,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":32,
-									"decimalDigits":-1,
-									"type":12,
-									"typeDesc":"varchar(32)",
-									"typeName":"VARCHAR"
-								}
-							},
-							{
-								"containColSize":false,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":-1,
-									"decimalDigits":-1,
-									"type":-5,
-									"typeDesc":"bigint",
-									"typeName":"BIGINT"
-								}
-							},
-							{
-								"colsSizeRange":{
-									"max":46,
-									"min":1
-								},
-								"containColSize":true,
-								"containDecimalRange":true,
-								"decimalRange":{
-									"max":20,
-									"min":1
-								},
-								"type":{
-									"columnSize":20,
-									"decimalDigits":0,
-									"type":2,
-									"typeDesc":"decimal(20,0)",
-									"typeName":"NUMERIC"
-								}
-							},
-							{
-								"containColSize":false,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":-1,
-									"decimalDigits":-1,
-									"type":93,
-									"typeDesc":"timestamp",
-									"typeName":"TIMESTAMP"
-								}
-							},
-							{
-								"containColSize":false,
-								"containDecimalRange":false,
-								"type":{
-									"columnSize":-1,
-									"decimalDigits":-1,
-									"type":16,
-									"typeDesc":"bool",
-									"typeName":"BOOLEAN"
 								}
 							},
 							{
@@ -301,9 +101,75 @@
 								"type":{
 									"columnSize":-1,
 									"decimalDigits":-1,
-									"type":7,
-									"typeDesc":"float",
-									"typeName":"REAL"
+									"type":91,
+									"typeDesc":"date",
+									"typeName":"DATE"
+								}
+							},
+							{
+								"containColSize":false,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":2147483647,
+									"decimalDigits":-1,
+									"type":-1,
+									"typeDesc":"varchar(2147483647)",
+									"typeName":"LONGVARCHAR"
+								}
+							},
+							{
+								"containColSize":false,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":-1,
+									"decimalDigits":-1,
+									"type":1,
+									"typeDesc":"varchar(-1)",
+									"typeName":"CHAR"
+								}
+							},
+							{
+								"containColSize":false,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":-1,
+									"decimalDigits":-1,
+									"type":93,
+									"typeDesc":"timestamp",
+									"typeName":"TIMESTAMP"
+								}
+							},
+							{
+								"containColSize":false,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":-1,
+									"decimalDigits":-1,
+									"type":-7,
+									"typeDesc":"bit",
+									"typeName":"BIT"
+								}
+							},
+							{
+								"containColSize":false,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":-1,
+									"decimalDigits":-1,
+									"type":-5,
+									"typeDesc":"bigint",
+									"typeName":"BIGINT"
+								}
+							},
+							{
+								"containColSize":false,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":-1,
+									"decimalDigits":-1,
+									"type":16,
+									"typeDesc":"bool",
+									"typeName":"BOOLEAN"
 								}
 							},
 							{
@@ -322,6 +188,80 @@
 								}
 							},
 							{
+								"colsSizeRange":{
+									"max":4000,
+									"min":1
+								},
+								"containColSize":true,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":1000,
+									"decimalDigits":-1,
+									"type":-3,
+									"typeDesc":"blob(1000)",
+									"typeName":"VARBINARY"
+								}
+							},
+							{
+								"containColSize":false,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":-1,
+									"decimalDigits":-1,
+									"type":5,
+									"typeDesc":"smallint",
+									"typeName":"SMALLINT"
+								}
+							},
+							{
+								"containColSize":false,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":-1,
+									"decimalDigits":-1,
+									"type":7,
+									"typeDesc":"float",
+									"typeName":"REAL"
+								}
+							},
+							{
+								"containColSize":false,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":-1,
+									"decimalDigits":-1,
+									"type":92,
+									"typeDesc":"time",
+									"typeName":"TIME"
+								}
+							},
+							{
+								"containColSize":false,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":2147483647,
+									"decimalDigits":-1,
+									"type":-16,
+									"typeDesc":"varchar(2147483647)",
+									"typeName":"LONGNVARCHAR"
+								}
+							},
+							{
+								"colsSizeRange":{
+									"max":2000,
+									"min":1
+								},
+								"containColSize":true,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":32,
+									"decimalDigits":-1,
+									"type":12,
+									"typeDesc":"varchar(32)",
+									"typeName":"VARCHAR"
+								}
+							},
+							{
 								"containColSize":false,
 								"containDecimalRange":false,
 								"type":{
@@ -330,6 +270,66 @@
 									"type":8,
 									"typeDesc":"double",
 									"typeName":"DOUBLE"
+								}
+							},
+							{
+								"colsSizeRange":{
+									"max":2000,
+									"min":1
+								},
+								"containColSize":true,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":32,
+									"decimalDigits":-1,
+									"type":1111,
+									"typeDesc":"varchar(32)",
+									"typeName":"OTHER"
+								}
+							},
+							{
+								"colsSizeRange":{
+									"max":2000,
+									"min":1
+								},
+								"containColSize":true,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":1000,
+									"decimalDigits":-1,
+									"type":2004,
+									"typeDesc":"blob(1000)",
+									"typeName":"BLOB"
+								}
+							},
+							{
+								"colsSizeRange":{
+									"max":46,
+									"min":1
+								},
+								"containColSize":true,
+								"containDecimalRange":true,
+								"decimalRange":{
+									"max":20,
+									"min":1
+								},
+								"type":{
+									"columnSize":20,
+									"decimalDigits":0,
+									"type":2,
+									"typeDesc":"decimal(20,0)",
+									"typeName":"NUMERIC"
+								}
+							},
+							{
+								"containColSize":false,
+								"containDecimalRange":false,
+								"type":{
+									"columnSize":-1,
+									"decimalDigits":-1,
+									"type":6,
+									"typeDesc":"float",
+									"typeName":"FLOAT"
 								}
 							}
 						],
@@ -474,18 +474,33 @@
 						"impl":"com.qlangtech.tis.plugin.datax.transformer.impl.valtransform.DateTimeFormatValTransform",
 						"implUrl":"http://tis.pub/docs/plugin/plugins/#comqlangtechtisplugindataxtransformerimplvaltransformdatetimeformatvaltransform",
 						"veriflable":false
+					},
+					"com.qlangtech.tis.plugin.datax.transformer.impl.valtransform.NoneValTransform":{
+						"attrs":[
+							
+						],
+						"containAdvance":false,
+						"displayName":"none",
+						"extendPoint":"com.qlangtech.tis.plugin.datax.transformer.impl.valtransform.NoneValTransform",
+						"extractProps":{
+							"shortComment":"不做任何转化，原值拷贝"
+						},
+						"impl":"com.qlangtech.tis.plugin.datax.transformer.impl.valtransform.NoneValTransform",
+						"implUrl":"http://tis.pub/docs/plugin/plugins/#comqlangtechtisplugindataxtransformerimplvaltransformnonevaltransform",
+						"veriflable":false
 					}
 				},
 				"eprops":{
-					"help":"拷贝时对 from 列值做内容转化（如把日期格式化为指定格式字符串，可用作时间分区字段）；不设置则原值拷贝",
+					"dftVal":"none",
+					"help":"拷贝时对 from 列值做内容转化（如把日期格式化为指定格式字符串，可用作时间分区字段）；选 none 则原值拷贝",
 					"label":"值转化"
 				},
-				"extendPoint":"com.qlangtech.tis.plugin.datax.transformer.AbstractValTransform",
+				"extendPoint":"com.qlangtech.tis.plugin.datax.transformer.impl.valtransform.AbstractValTransform",
 				"extensible":false,
 				"key":"valTransform",
 				"ord":20,
 				"pk":false,
-				"required":false,
+				"required":true,
 				"type":1
 			}
 		],

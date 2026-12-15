@@ -26,7 +26,6 @@ import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
-import com.qlangtech.tis.plugin.datax.transformer.AbstractValTransform;
 import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 
 import java.time.Instant;
@@ -114,7 +113,7 @@ public class DateTimeFormatValTransform extends AbstractValTransform {
     }
 
     @Override
-    public List<UDFDesc> getTransformLiteria() {
+    public List<UDFDesc> getLiteria() {
         TimeFormat format = this.getDateFormat();
         UDFDesc desc = new UDFDesc("dateFormat", format.name() + "(" + format.pattern + ")");
         return Lists.newArrayList(desc);

@@ -27,10 +27,11 @@ import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
 import com.qlangtech.tis.plugin.datax.SelectedTab;
 import com.qlangtech.tis.plugin.datax.ThreadCacheTableCols;
-import com.qlangtech.tis.plugin.datax.transformer.AbstractValTransform;
 import com.qlangtech.tis.plugin.datax.transformer.OutputParameter;
 import com.qlangtech.tis.plugin.datax.transformer.UDFDefinition;
 import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
+import com.qlangtech.tis.plugin.datax.transformer.impl.valtransform.AbstractValTransform;
+import com.qlangtech.tis.plugin.datax.transformer.impl.valtransform.NoneValTransform;
 import com.qlangtech.tis.plugin.datax.transformer.jdbcprop.TargetColType;
 import com.qlangtech.tis.plugin.ds.CMeta;
 import com.qlangtech.tis.plugin.ds.ContextParamConfig;
@@ -50,14 +51,22 @@ public class CopyValUDF extends AbstractFromColumnUDFDefinition {
     private static final String KEY_VAL_TRANSFORM = "valTransform";
 
     /**
-     * 拷贝过程中的值转化插件（可选）：null 时执行无改动的原值拷贝；
-     * 设置具体实现（如 DateTime Format）则先转化再写入 to 列。
+     * 拷贝过程中的值转化插件：默认 none（无转化，原值拷贝）；
+     * 选择具体实现（如 DateTime Format）则先转化再写入 to 列。
      * <p>
-     * 注意：字段不加 require、json 不配 dftVal（真 null 可选），存量落盘数据反序列化后
-     * 该字段自然为 null，语义恰好是「原值拷贝」，因此无需 readResolve 兜底。
+     * 字段恒非空三件套（缺一即静默失效）：Java 初值 + json dftVal "none" + require；
+     * XStream 反序列化旧数据缺该元素时字段为 null（unsafe provider 不执行字段初始化器），
+     * 由 {@link #readResolve()} 兜底为 none。
      */
-    @FormField(ordinal = 20, validate = {})
-    public AbstractValTransform valTransform;
+    @FormField(ordinal = 20, validate = {Validator.require})
+    public AbstractValTransform valTransform = new NoneValTransform();
+
+    private Object readResolve() {
+        if (this.valTransform == null) {
+            this.valTransform = new NoneValTransform();
+        }
+        return this;
+    }
 
     @FormField(ordinal = 10, type = FormFieldType.MULTI_SELECTABLE, validate = {Validator.require})
     public TargetColType to;
@@ -95,8 +104,8 @@ public class CopyValUDF extends AbstractFromColumnUDFDefinition {
     public void evaluate(ColumnAwareRecord record) {
 
         Object fromVal = record.getColumn(this.from);
-        if (this.valTransform == null || fromVal == null) {
-            // 未设置值转化（或 from 值为空）→ 无改动原值拷贝
+        if (this.valTransform == null || this.valTransform.isNoop() || fromVal == null) {
+            // 无值转化（none / 未设置，或 from 值为空）→ 无改动原值拷贝
             record.setColumn(this.getTO().getName(), fromVal);
             return;
         }
@@ -113,8 +122,8 @@ public class CopyValUDF extends AbstractFromColumnUDFDefinition {
     public List<UDFDesc> getLiteria() {
         List<UDFDesc> literia = super.getLiteria();
         literia.add(new UDFDesc(KEY_TO, this.getTO().getLiteria()));
-        if (this.valTransform != null) {
-            literia.add(new UDFDesc(KEY_VAL_TRANSFORM, this.valTransform.getTransformLiteria()));
+        if (this.valTransform != null && !this.valTransform.isNoop()) {
+            literia.add(new UDFDesc(KEY_VAL_TRANSFORM, this.valTransform.getLiteria()));
         }
         return literia;
     }

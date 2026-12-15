@@ -25,6 +25,7 @@ import com.qlangtech.tis.datax.TimeFormat;
 import com.qlangtech.tis.plugin.datax.transformer.OutputParameter;
 import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.datax.transformer.impl.valtransform.DateTimeFormatValTransform;
+import com.qlangtech.tis.plugin.datax.transformer.impl.valtransform.NoneValTransform;
 import com.qlangtech.tis.plugin.datax.transformer.jdbcprop.TargetColType;
 import com.qlangtech.tis.plugin.ds.DataType;
 import org.apache.commons.collections.CollectionUtils;
@@ -158,6 +159,35 @@ public class TestCopyValUDF extends BasicUDFDefinitionTest<CopyValUDF> {
 
         List<UDFDesc> literia = cpValueUDF.getLiteria();
         Assert.assertEquals(3, literia.size());
+    }
+
+    /**
+     * 默认 none（空操作）不追加 literia 项（与「未设置」形态一致）
+     */
+    @Test
+    public void testLiteriaWithNoneExcluded() {
+        CopyValUDF cpValueUDF = this.createTransformerUDF();
+        cpValueUDF.valTransform = new NoneValTransform();
+
+        List<UDFDesc> literia = cpValueUDF.getLiteria();
+        Assert.assertEquals(2, literia.size());
+    }
+
+    /**
+     * XStream 旧数据反序列化缺 valTransform 元素时字段为 null（unsafe provider 不执行字段初始化器），
+     * readResolve 必须兜底为 none，保证 evaluate 恒有明确形态
+     */
+    @Test
+    public void testReadResolveDefaultsNone() throws Exception {
+        CopyValUDF cpValueUDF = this.createTransformerUDF();
+        cpValueUDF.valTransform = null;
+
+        java.lang.reflect.Method readResolve = CopyValUDF.class.getDeclaredMethod("readResolve");
+        readResolve.setAccessible(true);
+        CopyValUDF resolved = (CopyValUDF) readResolve.invoke(cpValueUDF);
+
+        Assert.assertTrue("valTransform shall default to NoneValTransform" //
+                , resolved.valTransform instanceof NoneValTransform);
     }
 
     @Override

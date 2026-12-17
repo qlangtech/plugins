@@ -9,8 +9,11 @@ import com.qlangtech.tis.plugin.IPluginStore;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.util.HeteroEnum;
 import com.qlangtech.tis.util.IPluginContext;
 import org.apache.commons.lang.StringUtils;
+
+import java.util.Optional;
 
 /**
  * {@link Standalone#deploySupport} 的「开启」候选：发布 job 过程中 flinkCluster 指向的服务
@@ -78,11 +81,29 @@ public class DeploySupportOn extends FlinkDeploySupport {
         public DftDesc() {
             // getDisplayName() 默认返回 paramsConfigType，即 "on"
             super(Descriptor.SWITCH_ON);
-            // autoDeployRef 候选惰性求值：descriptor 扫描期不触发 params store 加载；
-            // 无「新建」creator（部署支持实例经 AI Assist 流程/插件配置页管理）
-            this.registerSelectOptions(KEY_AUTO_DEPLOY_REF, new PluginExtraProps.FieldRefConfig(null,
-                    () -> StandaloneFlinkDeployingAIAssistSupport.getTargetPluginStore(
+            // autoDeployRef 候选/creator 均惰性求值：descriptor 扫描期不触发 params store 加载。
+            // creator 指向部署支持插件（paramCfg 路由），candidatePlugins 须含
+            // StandaloneFlinkDeployingAIAssistSupport 对应条目，前端「配置」入口才能新建/编辑实例
+            this.registerSelectOptions(KEY_AUTO_DEPLOY_REF, PluginExtraProps.FieldRefConfig.lazy( //
+                    DeploySupportOn::createDeploySupportCreator, //
+                    () -> StandaloneFlinkDeployingAIAssistSupport.getTargetPluginStore( //
                             StandaloneFlinkDeployingAIAssistSupport.KEY_IDENTITY_NAME).getPlugins()));
         }
+    }
+
+    /**
+     * creator：candidatePlugins 提供部署支持插件（params-cfg 分类）对应条目，
+     * descName/targetItemDesc 均为 {@link StandaloneFlinkDeployingAIAssistSupport#KEY_IDENTITY_NAME}
+     * （即其 DefaultDesc 的 displayName）
+     */
+    private static PluginExtraProps.FieldRefCreator createDeploySupportCreator() {
+        PluginExtraProps.FieldRefCreator creator = new PluginExtraProps.FieldRefCreator();
+        creator.setLabel("配置");
+        creator.setAssistType(PluginExtraProps.RouterAssistType.paramCfg);
+        creator.addCandidatePlugin(new PluginExtraProps.CandidatePlugin( //
+                StandaloneFlinkDeployingAIAssistSupport.KEY_IDENTITY_NAME //
+                , Optional.of(StandaloneFlinkDeployingAIAssistSupport.KEY_IDENTITY_NAME) //
+                , HeteroEnum.PARAMS_CONFIG.identity));
+        return creator;
     }
 }

@@ -1,0 +1,6 @@
+{
+  "autoDeployRef": {
+    "label": "部署支持插件",
+    "help": "引用已配置的部署支持插件实例；发布job时若flinkCluster指向的服务不可用，触发其自动部署兜底（要求其 host/port 与 flinkCluster 地址一致）"
+  }
+}

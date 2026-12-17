@@ -14,6 +14,6 @@
   "deploySupport": {
     "label": "自动部署兜底",
     "dftVal": "off",
-    "help": "发布job时若flinkCluster指向的服务不可用，尝试用所选部署支持插件自动部署（off=不开启）；要求其 host/port 与 flinkCluster 地址一致"
+    "help": "发布job时若flinkCluster指向的服务不可用：off=不开启（原样报错）；on=按引用的部署支持插件自动部署（要求其 host/port 与 flinkCluster 地址一致）"
   }
 }

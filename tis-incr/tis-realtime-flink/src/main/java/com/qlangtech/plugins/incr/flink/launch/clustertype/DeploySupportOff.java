@@ -2,7 +2,6 @@ package com.qlangtech.plugins.incr.flink.launch.clustertype;
 
 import com.alibaba.citrus.turbine.Context;
 import com.qlangtech.tis.aiagent.core.IAgentContext;
-import com.qlangtech.tis.extension.AIAssistSupport;
 import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.util.IPluginContext;
@@ -16,7 +15,7 @@ import com.qlangtech.tis.util.IPluginContext;
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/12/17
  */
-public class DeploySupportOff extends AIAssistSupport<Standalone> {
+public class DeploySupportOff extends FlinkDeploySupport {
 
     @Override
     public String getDescription() {

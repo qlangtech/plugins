@@ -68,6 +68,7 @@ public abstract class AbstractClusterType extends ClusterType {
     public final void deploy(TISFlinkCDCStreamFactory factory, TargetResName collection, File streamUberJar
             , Consumer<JarSubmitFlinkRequest> requestSetter, Consumer<JobID> afterSuccess) throws Exception {
 
+        this.beforeDeploy(collection);
 
         ServerLaunchToken launchToken = this.getLaunchToken(collection);
         //  launchToken.writeLaunchToken(() -> {
@@ -106,6 +107,13 @@ public abstract class AbstractClusterType extends ClusterType {
     }
 
     protected abstract JSONObject createClusterMeta(ClusterClient restClient);
+
+    /**
+     * 部署前置钩子（{@link #deploy} 入口处调用，两条启动链路均经过此方法）：
+     * {@link Standalone} 用作 flinkCluster 服务不可用时的自动部署兜底
+     */
+    protected void beforeDeploy(TargetResName collection) throws Exception {
+    }
 
 
 }

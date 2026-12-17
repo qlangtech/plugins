@@ -1,19 +1,23 @@
 package com.qlangtech.plugins.incr.flink.launch.clustertype;
 
 import com.alibaba.citrus.turbine.Context;
+import com.alibaba.citrus.turbine.impl.DefaultContext;
 import com.qlangtech.plugins.incr.flink.common.FlinkCluster;
 import com.qlangtech.plugins.incr.flink.launch.FlinkPropAssist;
+import com.qlangtech.plugins.incr.flink.launch.clustertype.deploy.DeployExecChannel;
+import com.qlangtech.plugins.incr.flink.launch.clustertype.deploy.DeployMode;
+import com.qlangtech.plugins.incr.flink.launch.clustertype.deploy.ExecResult;
+import com.qlangtech.plugins.incr.flink.launch.clustertype.deploy.LocalDeployMode;
+import com.qlangtech.plugins.incr.flink.launch.clustertype.deploy.RemoteDeployMode;
+import com.qlangtech.plugins.incr.flink.launch.clustertype.deploy.SshExecChannel;
 import com.qlangtech.tis.aiagent.core.IAgentContext;
 import com.qlangtech.tis.aiagent.llm.LLMProvider;
-import com.qlangtech.tis.config.BasicConfig;
 import com.qlangtech.tis.config.flink.IFlinkCluster;
 import com.qlangtech.tis.extension.AIAssistSupport;
 import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.TISExtension;
-import com.qlangtech.tis.extension.model.UpdateCenter;
 import com.qlangtech.tis.lang.PayloadLink;
 import com.qlangtech.tis.manage.common.CenterResource;
-import com.qlangtech.tis.maven.plugins.tpi.ICoord;
 import com.qlangtech.tis.plugin.IPluginStore;
 import com.qlangtech.tis.plugin.IdentityName;
 import com.qlangtech.tis.plugin.annotation.FormField;
@@ -27,7 +31,6 @@ import com.qlangtech.tis.util.IPluginContext;
 import com.qlangtech.tis.util.impl.AttrVals;
 import com.qlangtech.tis.util.impl.PluginEqualResult;
 import org.apache.commons.compress.utils.Lists;
-import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang.StringUtils;
 import org.apache.commons.lang3.SystemUtils;
 import org.apache.flink.configuration.MemorySize;
@@ -38,28 +41,34 @@ import org.slf4j.LoggerFactory;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
 
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileWriter;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.lang.management.ManagementFactory;
-import java.lang.management.OperatingSystemMXBean;
+import java.io.StringWriter;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntConsumer;
 
 import static com.qlangtech.plugins.incr.flink.common.FlinkCluster.FLINK_DEFAULT_RETRY_MAX_ATTEMPTS;
 import static com.qlangtech.tis.manage.common.Config.KEY_TIS_PLUGIN_ROOT;
 import static com.qlangtech.tis.manage.common.Config.SUB_DIR_LIBS;
-import static com.qlangtech.tis.realtime.utils.NetUtils.LOCAL_HOST_VALUE;
 
 /**
- * TIS 初次安装 本地环境中还没有部署 Flink Standalone环境，如果用户还没有安装的话，需要Agent先将本地Standalone环境部署完毕
+ * TIS 初次安装 本地环境中还没有部署 Flink Standalone环境，如果用户还没有安装的话，需要Agent将Standalone环境部署完毕。
+ *
+ * <p>通过 {@link #deployMode} 支持两种部署策略，部署编排逻辑共用一套（{@link DeployExecChannel} 执行通道抽象）：</p>
+ * <ul>
+ *     <li>{@code local}：Flink 部署在 TIS 所在节点（历史行为，默认值）</li>
+ *     <li>{@code remote}：通过 SSH 在远端主机上部署 Flink，要求远端已预置 flinkDeployDir，
+ *     以及 dataDir（须将 TIS 安装目录的 libs/plugins/*.tpi 同步到远端，flink 进程启动时依赖其中插件）</li>
+ * </ul>
  *
  * <p>需求说明文件：requirment/add-ai-assist-standalone-flink-deployment-processing.md</p>
  *
@@ -74,37 +83,57 @@ public class StandaloneFlinkDeployingAIAssistSupport extends AIAssistSupport<Sta
     // public static final String KEY_FIELD_NAME = "name";
     public static final String KEY_FIELD_DATA_DIR = "dataDir";
     public static final String KEY_FIELD_FLINK_DEPLOY_DIR = "flinkDeployDir";
+    public static final String KEY_FIELD_HOST = "host";
     public static final String KEY_IDENTITY_NAME = "flink_standalone_deploy_ai_assist";
     private static final String FLINK_PACKAGE_NAME = "flink-tis-1.20.1";
     private static final String FLINK_PACKAGE_TAR_NAME = FLINK_PACKAGE_NAME + "-bin.tar.gz";
     private static final long JM_MEMORY_MB = 1600; // JobManager memory in MB
+    private static final int DEFAULT_SSH_PORT = 22;
     private static final int STARTUP_WAIT_SECONDS = 5;
     private static final int VERIFY_MAX_RETRIES = 3;
     private static final int VERIFY_RETRY_INTERVAL_SECONDS = 2;
+    private static final int REST_PROBE_TIMEOUT_MS = 2000;
 
     @FormField(ordinal = 0, identity = true, type = FormFieldType.INPUTTEXT, validate = {Validator.require, Validator.identity})
     public String name;
+
     /**
-     * flink 本地部署的目录
+     * flink 部署的目录（local=TIS所在节点路径；remote=远端主机路径）
      */
-    @FormField(ordinal = 1, type = FormFieldType.INPUTTEXT, validate = {Validator.require, Validator.absolute_path})
+    @FormField(ordinal = 2, type = FormFieldType.INPUTTEXT, validate = {Validator.require, Validator.absolute_path})
     public String flinkDeployDir;
 
-    @FormField(ordinal = 2, type = FormFieldType.INPUTTEXT, validate = {Validator.require, Validator.absolute_path})
+    @FormField(ordinal = 3, type = FormFieldType.INPUTTEXT, validate = {Validator.require, Validator.absolute_path})
     public String dataDir;
 
-    @FormField(ordinal = 3, type = FormFieldType.INT_NUMBER, validate = {Validator.require, Validator.integer})
+    @FormField(ordinal = 4, type = FormFieldType.INT_NUMBER, validate = {Validator.require, Validator.integer})
     public Integer slot;
 
-    @FormField(ordinal = 4, type = FormFieldType.MEMORY_SIZE_OF_MEGA, validate = {Validator.require})
+    @FormField(ordinal = 5, type = FormFieldType.MEMORY_SIZE_OF_MEGA, validate = {Validator.require})
     public com.qlangtech.tis.plugin.MemorySize tmMemory;
 
-    @FormField(ordinal = 5, type = FormFieldType.INPUTTEXT, advance = false, validate = {Validator.require, Validator.hostWithoutPort})
+    @FormField(ordinal = 6, type = FormFieldType.INPUTTEXT, advance = false, validate = {Validator.require, Validator.hostWithoutPort})
     public String host;
 
-    @FormField(ordinal = 6, type = FormFieldType.INT_NUMBER, advance = false, validate = {Validator.require, Validator.integer})
+    @FormField(ordinal = 7, type = FormFieldType.INT_NUMBER, advance = false, validate = {Validator.require, Validator.integer})
     public Integer port;
 
+    /**
+     * 部署策略（多态插件类）：local 本机部署 / remote 远端SSH部署（SSH参数由 RemoteDeployMode 承载）
+     */
+    @FormField(ordinal = 8, validate = {Validator.require})
+    public DeployMode deployMode = new LocalDeployMode();
+
+    /**
+     * XStream 不走构造器与字段初值：旧存量 XML 缺 deployMode 元素时反序列化得 null，此处兜底为本地部署
+     * （宿主字段四件套之一，见 off/on 多态改造先例）
+     */
+    private Object readResolve() {
+        if (this.deployMode == null) {
+            this.deployMode = new LocalDeployMode();
+        }
+        return this;
+    }
 
     @Override
     public String getDescription() {
@@ -113,48 +142,53 @@ public class StandaloneFlinkDeployingAIAssistSupport extends AIAssistSupport<Sta
 
     @Override
     public boolean environmentSupport() {
-        // 通过环境变量判断 , 确定当前是否为linux运行环境
-        if (BasicConfig.inDockerContainer()) {
+        if (SystemUtils.IS_OS_WINDOWS) {
             return false;
         }
-        return !SystemUtils.IS_OS_WINDOWS;
+        return getDeployMode().environmentSupport();
     }
 
     @Override
     public Standalone startProcess(IAgentContext agentContext, IPluginContext pluginContext, Context context) {
 
-        agentContext.sendLLMStatus(LLMProvider.LLMChatPhase.Start, "Starting Flink Standalone deployment process...");
+        agentContext.sendLLMStatus(LLMProvider.LLMChatPhase.Start, "Starting Flink Standalone deployment process..."
+                + (getDeployMode() instanceof RemoteDeployMode ? " (on remote host:" + this.host + ")" : " (on local host)"));
         boolean hasFaild = false;
-        try {
+        try (DeployExecChannel channel = createExecChannel()) {
             // Step 1: Check if Flink is already running
             if (isFlinkRunning()) {
-                logger.info("Flink is already running on port {}, reusing existing cluster", this.port);
+                logger.info("Flink is already running on {}:{}, reusing existing cluster", this.host, this.port);
                 return createNewFlinkCluster(agentContext, pluginContext, context);
             }
 
             // Step 2: Validate flinkDeployDir
-            validateFlinkDeployDir();
+            validateFlinkDeployDir(channel);
 
             // Step 3: Validate dataDir structure
-            validateDataDir();
+            validateDataDir(channel);
 
             // Step 4: Check and deploy Flink if necessary
-            File flinkHome = new File(this.flinkDeployDir, FLINK_PACKAGE_NAME);
-            if (!flinkHome.exists()) {
-                logger.info("Flink not found at {}, starting deployment...", flinkHome.getAbsolutePath());
-                downloadAndExtractFlink(flinkHome);
+            String flinkHomePath = joinPath(this.flinkDeployDir, FLINK_PACKAGE_NAME);
+            if (!channel.pathExists(flinkHomePath)) {
+                logger.info("Flink not found at {}, starting deployment...", flinkHomePath);
+                downloadAndExtractFlink(channel, (percent) -> {
+                    // 进度按10%粒度上报，避免刷屏
+                    if (percent % 10 == 0) {
+                        agentContext.sendMessage("Flink部署包传输进度：" + percent + "%");
+                    }
+                });
             } else {
-                logger.info("Flink already exists at {}, skipping download", flinkHome.getAbsolutePath());
+                logger.info("Flink already exists at {}, skipping download", flinkHomePath);
             }
 
             // Step 5: Validate system memory
-            validateSystemMemory();
+            validateSystemMemory(channel);
 
             // Step 6: Modify Flink configuration
-            modifyFlinkConfiguration(flinkHome);
+            modifyFlinkConfiguration(channel, flinkHomePath);
 
             // Step 7: Start Flink cluster
-            startFlinkCluster(flinkHome);
+            startFlinkCluster(channel, flinkHomePath);
 
             // Step 8: Verify Flink is running
             verifyFlinkStartup();
@@ -174,138 +208,139 @@ public class StandaloneFlinkDeployingAIAssistSupport extends AIAssistSupport<Sta
         }
     }
 
+    /**
+     * 运行期自动部署兜底入口（非 AI Assist 链路，如 {@code Standalone.beforeDeploy} 触发）：
+     * null-object agentContext + 命名 pluginContext + 脱离 web 环境的空 turbine Context 组合
+     */
+    public Standalone startProcess() {
+        return this.startProcess(IAgentContext.createNull()
+                , IPluginContext.namedContext(KEY_IDENTITY_NAME), new DefaultContext());
+    }
 
     /**
-     * Check if Flink is already running
+     * 按部署策略创建执行通道（策略行为在 DeployMode 子类中多态分发）
+     */
+    protected DeployExecChannel createExecChannel() {
+        return getDeployMode().createExecChannel(this.host);
+    }
+
+    public DeployMode getDeployMode() {
+        return this.deployMode == null ? new LocalDeployMode() : this.deployMode;
+    }
+
+    /**
+     * Check if Flink is already running：统一按注册地址 host:port 的 REST 探活（本机/远端模式同语义）
      */
     private boolean isFlinkRunning() {
-        return NetUtils.isPortAvailable(LOCAL_HOST_VALUE, this.port);
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL("http://" + this.host + ":" + this.port + "/overview")
+                    .openConnection();
+            connection.setConnectTimeout(REST_PROBE_TIMEOUT_MS);
+            connection.setReadTimeout(REST_PROBE_TIMEOUT_MS);
+            return connection.getResponseCode() == HttpURLConnection.HTTP_OK;
+        } catch (IOException e) {
+            return false;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
     }
 
     /**
      * Validate flinkDeployDir exists and is writable
      */
-    private void validateFlinkDeployDir() {
-        File deployDir = new File(this.flinkDeployDir);
-        if (!deployDir.exists()) {
-            throw new IllegalStateException("Flink deploy directory does not exist: " + this.flinkDeployDir);
+    private void validateFlinkDeployDir(DeployExecChannel channel) {
+        if (!channel.pathExists(this.flinkDeployDir)) {
+            throw new IllegalStateException("Flink deploy directory does not exist: " + this.flinkDeployDir
+                    + deployDirHint());
         }
-        if (!deployDir.isDirectory()) {
-            throw new IllegalStateException("Flink deploy path is not a directory: " + this.flinkDeployDir);
-        }
-        if (!deployDir.canWrite()) {
+        if (!channel.isWritableDir(this.flinkDeployDir)) {
             throw new IllegalStateException("No write permission for Flink deploy directory: " + this.flinkDeployDir);
         }
         logger.info("Validated Flink deploy directory: {}", this.flinkDeployDir);
     }
 
+    private String deployDirHint() {
+        if (getDeployMode() instanceof RemoteDeployMode) {
+            return " (远端部署模式要求该目录已存在于目标主机：" + this.host + ")";
+        }
+        return "";
+    }
+
     /**
      * Validate dataDir has required structure (libs/plugins/*.tpi)
      */
-    private void validateDataDir() {
-        File dataDir = new File(this.dataDir);
-        if (!dataDir.exists() || !dataDir.isDirectory()) {
-            throw new IllegalStateException("Data directory does not exist or is not a directory: " + this.dataDir);
+    private void validateDataDir(DeployExecChannel channel) {
+        if (!channel.pathExists(this.dataDir)) {
+            throw new IllegalStateException("Data directory does not exist or is not a directory: " + this.dataDir
+                    + dataDirHint());
         }
 
-        File libsDir = new File(dataDir, SUB_DIR_LIBS);
-        if (!libsDir.exists() || !libsDir.isDirectory()) {
-            throw new IllegalStateException("libs directory does not exist in dataDir: " + libsDir.getAbsolutePath());
+        String libsDir = joinPath(this.dataDir, SUB_DIR_LIBS);
+        if (!channel.pathExists(libsDir)) {
+            throw new IllegalStateException("libs directory does not exist in dataDir: " + libsDir + dataDirHint());
         }
 
-        File pluginsDir = new File(libsDir, KEY_TIS_PLUGIN_ROOT);
-        if (!pluginsDir.exists() || !pluginsDir.isDirectory()) {
-            throw new IllegalStateException("plugins directory does not exist in libs: " + pluginsDir.getAbsolutePath());
+        String pluginsDir = joinPath(libsDir, KEY_TIS_PLUGIN_ROOT);
+        if (!channel.pathExists(pluginsDir)) {
+            throw new IllegalStateException("plugins directory does not exist in libs: " + pluginsDir + dataDirHint());
         }
 
-        File[] tpiFiles = pluginsDir.listFiles((dir, name) -> name.endsWith(ICoord.KEY_TPI_FILE_EXTENSION));
-        if (tpiFiles == null || tpiFiles.length < 1) {
-            throw new IllegalStateException("No .tpi files found in plugins directory: " + pluginsDir.getAbsolutePath());
+        ExecResult listTpiResult = channel.exec("ls " + SshExecChannel.shQuote(pluginsDir) + "/*.tpi");
+        if (!listTpiResult.success() || StringUtils.isBlank(listTpiResult.stdout())) {
+            throw new IllegalStateException("No .tpi files found in plugins directory: " + pluginsDir + dataDirHint());
         }
 
-        logger.info("Validated dataDir structure with {} .tpi files", tpiFiles.length);
+        logger.info("Validated dataDir structure with .tpi files");
+    }
+
+    private String dataDirHint() {
+        if (getDeployMode() instanceof RemoteDeployMode) {
+            return " (远端部署模式要求先将TIS安装目录下的 libs/plugins 同步到目标主机:" + this.host + " 对应路径)"
+                    + "，否则flink进程无法加载TIS插件";
+        }
+        return "";
     }
 
     /**
      * Download and extract Flink tarball
      */
-    private void downloadAndExtractFlink(File flinkHome) {
-        // URL flinkPkgTarUrl = null;
-        try {
-            //  flinkPkgTarUrl = UpdateCenterResource.getTISTarPkg(FLINK_PACKAGE_TAR_NAME);
-            // File tempDirectory = FileUtils.getTempDirectory();
-            UpdateCenter.copyTarToLocal(FLINK_PACKAGE_TAR_NAME, flinkHome, Optional.empty());
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
+    private void downloadAndExtractFlink(DeployExecChannel channel, IntConsumer progress) throws IOException {
+        channel.installTarPkg(FLINK_PACKAGE_TAR_NAME, this.flinkDeployDir, progress);
 
-        File flinBinDir = getFlinBinDir(flinkHome);
-        for (File sh : FileUtils.listFiles(flinBinDir, new String[]{"sh"}, true)) {
-            if (!sh.setExecutable(true, false)) {
-                throw new IllegalStateException("Flink start script is not executable " + sh.getAbsolutePath());
-            }
+        // 解压后的 bin 目录下启动脚本加执行权限（chmod 经由 exec 通道，本机/远端逻辑一致）
+        String binDirPath = joinPath(joinPath(this.flinkDeployDir, FLINK_PACKAGE_NAME), "bin");
+        ExecResult chmodResult = channel.exec("find " + SshExecChannel.shQuote(binDirPath)
+                + " -name '*.sh' -exec chmod +x {} \\;");
+        if (!chmodResult.success()) {
+            throw new IllegalStateException("Flink start script is not executable, chmod failed:"
+                    + chmodResult.combinedOutput());
         }
     }
-
-//    /**
-//     * Extract tar.gz file to target directory
-//     */
-//    private void extractTarGz(File tarGzFile, File destDir) throws IOException {
-//        try (FileInputStream fis = new FileInputStream(tarGzFile);
-//             GzipCompressorInputStream gzis = new GzipCompressorInputStream(fis);
-//             TarArchiveInputStream tais = new TarArchiveInputStream(gzis)) {
-//
-//            TarArchiveEntry entry;
-//            while ((entry = tais.getNextTarEntry()) != null) {
-//                File outputFile = new File(destDir, entry.getName());
-//
-//                if (entry.isDirectory()) {
-//                    if (!outputFile.exists() && !outputFile.mkdirs()) {
-//                        throw new IOException("Failed to create directory: " + outputFile.getAbsolutePath());
-//                    }
-//                } else {
-//                    File parent = outputFile.getParentFile();
-//                    if (!parent.exists() && !parent.mkdirs()) {
-//                        throw new IOException("Failed to create parent directory: " + parent.getAbsolutePath());
-//                    }
-//
-//                    try (FileOutputStream fos = new FileOutputStream(outputFile)) {
-//                        IOUtils.copy(tais, fos);
-//                    }
-//
-//                    // Preserve executable permissions
-//                    if ((entry.getMode() & 0100) != 0) {
-//                        outputFile.setExecutable(true);
-//                    }
-//                }
-//            }
-//        }
-//    }
 
     /**
      * Validate system has enough memory
      */
-    private void validateSystemMemory() {
+    private void validateSystemMemory(DeployExecChannel channel) {
 
-
-        OperatingSystemMXBean osBean = ManagementFactory.getOperatingSystemMXBean();
-        if (osBean instanceof com.sun.management.OperatingSystemMXBean) {
-            com.sun.management.OperatingSystemMXBean sunOsBean = (com.sun.management.OperatingSystemMXBean) osBean;
-            long totalPhysicalMemoryMB = sunOsBean.getTotalPhysicalMemorySize() / (1024 * 1024);
-            long requiredMemoryMB = (getTaskmanagerMemory()) + JM_MEMORY_MB;
-            long availableMemoryMB = (long) (totalPhysicalMemoryMB * 0.8);
-
-            logger.info("System memory - Total: {}MB, Required: {}MB (TM: {}MB + JM: {}MB), Available(80%): {}MB",
-                    totalPhysicalMemoryMB, requiredMemoryMB,
-                    this.tmMemory.getBytes() / (1024 * 1024), JM_MEMORY_MB, availableMemoryMB);
-
-            if (requiredMemoryMB > availableMemoryMB) {
-                throw new IllegalStateException(String.format(
-                        "Insufficient system memory. Required: %dMB, Available: %dMB (80%% of %dMB total)",
-                        requiredMemoryMB, availableMemoryMB, totalPhysicalMemoryMB));
-            }
-        } else {
+        long totalPhysicalMemoryMB = channel.totalPhysicalMemoryMB();
+        if (totalPhysicalMemoryMB <= 0) {
             logger.warn("Cannot determine system memory, skipping memory validation");
+            return;
+        }
+        long requiredMemoryMB = (getTaskmanagerMemory()) + JM_MEMORY_MB;
+        long availableMemoryMB = (long) (totalPhysicalMemoryMB * 0.8);
+
+        logger.info("System memory - Total: {}MB, Required: {}MB (TM: {}MB + JM: {}MB), Available(80%): {}MB",
+                totalPhysicalMemoryMB, requiredMemoryMB,
+                this.tmMemory.getBytes() / (1024 * 1024), JM_MEMORY_MB, availableMemoryMB);
+
+        if (requiredMemoryMB > availableMemoryMB) {
+            throw new IllegalStateException(String.format(
+                    "Insufficient system memory. Required: %dMB, Available: %dMB (80%% of %dMB total)",
+                    requiredMemoryMB, availableMemoryMB, totalPhysicalMemoryMB));
         }
     }
 
@@ -316,61 +351,70 @@ public class StandaloneFlinkDeployingAIAssistSupport extends AIAssistSupport<Sta
     /**
      * Modify Flink config.yaml with required settings (idempotent)
      */
-    private void modifyFlinkConfiguration(File flinkHome) {
-        File configFile = new File(flinkHome, "conf/config.yaml");
-        if (!configFile.exists()) {
-            throw new IllegalStateException("Flink config file not found: " + configFile.getAbsolutePath());
+    private void modifyFlinkConfiguration(DeployExecChannel channel, String flinkHomePath) {
+        String configPath = joinPath(flinkHomePath, "conf/config.yaml");
+
+        byte[] configContent;
+        try {
+            configContent = channel.readFile(configPath);
+        } catch (IOException e) {
+            throw new RuntimeException("Flink config file not found or unreadable: " + configPath, e);
         }
+
+        // Read YAML
+        Yaml yaml = new Yaml();
+        Map<String, Object> config = yaml.load(new ByteArrayInputStream(configContent));
+        if (config == null) {
+            config = new LinkedHashMap<>();
+        }
+
+        applyFlinkConfigModification(config);
+
+        // Write back YAML
+
+        // Write back YAML
+        DumperOptions options = new DumperOptions();
+        options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
+        options.setPrettyFlow(true);
+        Yaml yamlWriter = new Yaml(options);
+
+        StringWriter writer = new StringWriter();
+        yamlWriter.dump(config, writer);
 
         try {
-            // Read YAML
-            Yaml yaml = new Yaml();
-            Map<String, Object> config;
-            try (FileInputStream fis = new FileInputStream(configFile)) {
-                config = yaml.load(fis);
-                if (config == null) {
-                    config = new LinkedHashMap<>();
-                }
-            }
-
-            // Modify configurations (idempotent)
-            config.put("taskmanager.numberOfTaskSlots", this.slot);
-            config.put("taskmanager.memory.process.size", (this.getTaskmanagerMemory()) + "m");
-            config.put("rest.port", this.port);
-
-            // Modify env.java.opts.all
-            String[] javaOpts = new String[]{"env", "java", "opts", "all"};
-            String existingJavaOpts = (String) getNestedValue(config, javaOpts);
-            String dataDirOpt = " -Ddata.dir=" + this.dataDir;
-            String notFetchOpt = " -D" + CenterResource.KEY_notFetchFromCenterRepository + "=true";
-
-            String newJavaOpts;
-            if (StringUtils.isEmpty(existingJavaOpts)) {
-                newJavaOpts = dataDirOpt.trim() + notFetchOpt;
-            } else {
-                // Remove existing options if present (idempotent)
-                String tempOpts = existingJavaOpts.replaceAll("\\s*-Ddata\\.dir=[^\\s]+", "");
-                tempOpts = tempOpts.replaceAll("\\s*-D" + CenterResource.KEY_notFetchFromCenterRepository + "=[^\\s]+", "");
-                newJavaOpts = tempOpts + dataDirOpt + notFetchOpt;
-            }
-
-            setNestedValue(config, newJavaOpts, javaOpts);
-
-            // Write back YAML
-            DumperOptions options = new DumperOptions();
-            options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
-            options.setPrettyFlow(true);
-            Yaml yamlWriter = new Yaml(options);
-
-            try (FileWriter writer = new FileWriter(configFile)) {
-                yamlWriter.dump(config, writer);
-            }
-
-            logger.info("Modified Flink configuration: {}", configFile.getAbsolutePath());
-
+            channel.writeFile(configPath, writer.toString().getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            throw new RuntimeException("Failed to modify Flink configuration file", e);
+            throw new RuntimeException("Failed to write Flink configuration file:" + configPath, e);
         }
+
+        logger.info("Modified Flink configuration: {}", configPath);
+    }
+
+    /**
+     * 按当前实例参数修改 Flink config.yaml 的内存配置结构（幂等：重复执行结果一致）
+     */
+    void applyFlinkConfigModification(Map<String, Object> config) {
+        config.put("taskmanager.numberOfTaskSlots", this.slot);
+        config.put("taskmanager.memory.process.size", (this.getTaskmanagerMemory()) + "m");
+        config.put("rest.port", this.port);
+
+        // Modify env.java.opts.all
+        String[] javaOpts = new String[]{"env", "java", "opts", "all"};
+        String existingJavaOpts = (String) getNestedValue(config, javaOpts);
+        String dataDirOpt = " -Ddata.dir=" + this.dataDir;
+        String notFetchOpt = " -D" + CenterResource.KEY_notFetchFromCenterRepository + "=true";
+
+        String newJavaOpts;
+        if (StringUtils.isEmpty(existingJavaOpts)) {
+            newJavaOpts = dataDirOpt.trim() + notFetchOpt;
+        } else {
+            // Remove existing options if present (idempotent)
+            String tempOpts = existingJavaOpts.replaceAll("\\s*-Ddata\\.dir=[^\\s]+", "");
+            tempOpts = tempOpts.replaceAll("\\s*-D" + CenterResource.KEY_notFetchFromCenterRepository + "=[^\\s]+", "");
+            newJavaOpts = tempOpts + dataDirOpt + notFetchOpt;
+        }
+
+        setNestedValue(config, newJavaOpts, javaOpts);
     }
 
     /**
@@ -409,50 +453,29 @@ public class StandaloneFlinkDeployingAIAssistSupport extends AIAssistSupport<Sta
         current.put(keys[keys.length - 1], value);
     }
 
-    private File getFlinBinDir(File flinkHome) {
-        return new File(flinkHome, "bin");
-    }
-
     /**
      * Start Flink cluster using start-cluster.sh
      */
-    private void startFlinkCluster(File flinkHome) {
-        File startScript = new File(getFlinBinDir(flinkHome), "start-cluster.sh");
-        if (!startScript.exists()) {
-            throw new IllegalStateException("Flink start script not found: " + startScript.getAbsolutePath());
+    private void startFlinkCluster(DeployExecChannel channel, String flinkHomePath) {
+        String startScriptPath = joinPath(joinPath(flinkHomePath, "bin"), "start-cluster.sh");
+        if (!channel.pathExists(startScriptPath)) {
+            throw new IllegalStateException("Flink start script not found: " + startScriptPath);
         }
 
+        // start-cluster.sh 内部通过 flink-daemon.sh 以 nohup 守护启动 JM/TM，脚本自身执行完即退出，
+        // 守护进程不持有 exec 通道的 stdout 管道，因此本机/远端均可直接前台执行
+        ExecResult result = channel.exec(SshExecChannel.shQuote(startScriptPath), Duration.ofMinutes(3));
+        if (!result.success()) {
+            throw new RuntimeException("Flink start script failed with exit code " + result.exitCode()
+                    + "\nOutput:\n" + result.combinedOutput());
+        }
+
+        logger.info("Flink start script completed, waiting {}s for startup...", STARTUP_WAIT_SECONDS);
         try {
-            ProcessBuilder pb = new ProcessBuilder(startScript.getAbsolutePath());
-            pb.directory(startScript.getParentFile());
-            pb.redirectErrorStream(true);
-
-            logger.info("Starting Flink cluster: {}", startScript.getAbsolutePath());
-            Process process = pb.start();
-
-            // Capture output
-            StringBuilder output = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    output.append(line).append("\n");
-                    logger.debug("Flink startup: {}", line);
-                }
-            }
-
-            int exitCode = process.waitFor();
-            if (exitCode != 0) {
-                throw new RuntimeException("Flink start script failed with exit code " + exitCode + "\nOutput:\n" + output);
-            }
-
-            logger.info("Flink start script completed, waiting {}s for startup...", STARTUP_WAIT_SECONDS);
             TimeUnit.SECONDS.sleep(STARTUP_WAIT_SECONDS);
-
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new RuntimeException("Flink startup was interrupted", e);
-        } catch (IOException e) {
-            throw new RuntimeException("Failed to start Flink cluster", e);
         }
     }
 
@@ -462,7 +485,7 @@ public class StandaloneFlinkDeployingAIAssistSupport extends AIAssistSupport<Sta
     private void verifyFlinkStartup() {
         for (int i = 0; i < VERIFY_MAX_RETRIES; i++) {
             if (isFlinkRunning()) {
-                logger.info("Flink cluster verified running on port {}", this.port);
+                logger.info("Flink cluster verified running on {}:{}", this.host, this.port);
                 return;
             }
 
@@ -495,7 +518,6 @@ public class StandaloneFlinkDeployingAIAssistSupport extends AIAssistSupport<Sta
         FlinkCluster flinkCluster = new FlinkCluster();
         IdentityName newClusterId = IdentityName.createNewPrimaryFieldValue(IFlinkCluster.KEY_DISPLAY_NAME, clusters);
         flinkCluster.name = newClusterId.identityValue();
-       // com.qlangtech.tis.realtime.utils.NetUtils.getHost()
         flinkCluster.jobManagerAddress = this.host + ":" + this.port;
         flinkCluster.maxRetry = FLINK_DEFAULT_RETRY_MAX_ATTEMPTS;
         flinkCluster.retryDelay = RestOptions.RETRY_DELAY.defaultValue().toMillis();
@@ -540,6 +562,16 @@ public class StandaloneFlinkDeployingAIAssistSupport extends AIAssistSupport<Sta
         return name;
     }
 
+    static String joinPath(String parent, String child) {
+        if (StringUtils.isEmpty(parent)) {
+            return child;
+        }
+        if (parent.endsWith("/")) {
+            return parent + child;
+        }
+        return parent + "/" + child;
+    }
+
     @TISExtension
     public static class DefaultDesc extends BasicParamsConfigDescriptor {
         protected final FlinkPropAssist.Options<StandaloneFlinkDeployingAIAssistSupport> opts;
@@ -563,7 +595,6 @@ public class StandaloneFlinkDeployingAIAssistSupport extends AIAssistSupport<Sta
         protected boolean verify(IControlMsgHandler msgHandler, Context context, PostFormVals postFormVals) {
             return this.validateAll(msgHandler, context, postFormVals);
         }
-// com.qlangtech.plugins.incr.flink.launch.clustertype.StandaloneFlinkDeployingAIAssistSupport.KEY_IDENTITY_NAME
 
         public boolean validateName(IFieldErrorHandler msgHandler, Context context, String fieldName, String value) {
             if (!KEY_IDENTITY_NAME.equals(value)) {
@@ -590,51 +621,60 @@ public class StandaloneFlinkDeployingAIAssistSupport extends AIAssistSupport<Sta
 
         public boolean validateHost(IFieldErrorHandler msgHandler, Context context, String fieldName, String value) {
             if (!NetUtils.isReachable(value)) {
-                msgHandler.addFieldError(context, fieldName,  "地址不可用");
+                msgHandler.addFieldError(context, fieldName, "地址不可用");
                 return false;
             }
             return true;
         }
-
-//        public boolean validatePort(IFieldErrorHandler msgHandler, Context context, String fieldName, String value) {
-//            if (NetUtils.isPortAvailable(LOCAL_HOST_VALUE, Integer.parseInt(value))) {
-//                msgHandler.addFieldError(context, fieldName, "端口：" + value + "不可用，或者已被占用");
-//                return false;
-//            }
-//            return true;
-//        }
 
         @Override
         protected boolean validateAll(IControlMsgHandler msgHandler, Context context, PostFormVals postFormVals) {
 
             StandaloneFlinkDeployingAIAssistSupport aiAssist = postFormVals.newInstance();
+
+            // remote 模式的 SSH 必填校验（sshUser/authMethod/sshPassword/私钥路径）
+            // 由各多态子类字段上的静态 Validator 承担，框架校验链自动走嵌套子表单
+
+            final DeployExecChannel channel;
             try {
-                aiAssist.validateSystemMemory();
+                channel = aiAssist.createExecChannel();
             } catch (Exception e) {
-                msgHandler.addFieldError(context, KEY_FIELD_TM_MEMORY, e.getMessage());
+                msgHandler.addFieldError(context, KEY_FIELD_HOST, "SSH连接失败：" + e.getMessage());
                 return false;
             }
 
-            try {
-                aiAssist.validateDataDir();
+            try (channel) {
+                try {
+                    aiAssist.validateSystemMemory(channel);
+                } catch (Exception e) {
+                    msgHandler.addFieldError(context, KEY_FIELD_TM_MEMORY, e.getMessage());
+                    return false;
+                }
+
+                try {
+                    aiAssist.validateDataDir(channel);
+                } catch (Exception e) {
+                    msgHandler.addFieldError(context, KEY_FIELD_DATA_DIR, e.getMessage());
+                    return false;
+                }
+
+                try {
+                    aiAssist.validateFlinkDeployDir(channel);
+                } catch (Exception e) {
+                    msgHandler.addFieldError(context, KEY_FIELD_FLINK_DEPLOY_DIR, e.getMessage());
+                    return false;
+                }
+
+                return true;
             } catch (Exception e) {
-                msgHandler.addFieldError(context, KEY_FIELD_DATA_DIR, e.getMessage());
+                msgHandler.addFieldError(context, KEY_FIELD_HOST, "校验失败：" + e.getMessage());
                 return false;
             }
-
-            try {
-                aiAssist.validateFlinkDeployDir();
-            } catch (Exception e) {
-                msgHandler.addFieldError(context, KEY_FIELD_FLINK_DEPLOY_DIR, e.getMessage());
-                return false;
-            }
-
-            return true;
         }
 
         @Override
         public String getDisplayName() {
-            return "Deploy Local Flink";
+            return "Deploy Flink";
         }
     }
 }

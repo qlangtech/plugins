@@ -1,0 +1,17 @@
+{
+  "sshUser": {
+    "label": "SSH用户",
+    "dftVal": "com.qlangtech.tis.plugins.incr.flink.launch.clustertype.deploy.DftValHelper.sshUser()",
+    "help": "登录目标主机的用户名，默认取TIS所在节点当前操作系统用户"
+  },
+  "sshPort": {
+    "label": "SSH端口",
+    "dftVal": "22",
+    "help": "目标主机的SSH连接端口，默认22"
+  },
+  "authMethod": {
+    "label": "认证方式",
+    "dftVal": "privateKey",
+    "help": "SSH认证方式：privateKey私钥文件认证（默认，零输入直连）/ password密码认证"
+  }
+}

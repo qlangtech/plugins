@@ -1,0 +1,11 @@
+{
+  "sshPrivateKeyPath": {
+    "label": "私钥文件路径",
+    "dftVal": "com.qlangtech.tis.plugins.incr.flink.launch.clustertype.deploy.DftValHelper.privateKeyPath()",
+    "help": "TIS所在节点上的SSH私钥文件绝对路径，默认当前用户 ~/.ssh/id_rsa（不支持加密私钥）"
+  },
+  "hostKeyFingerprint": {
+    "label": "主机公钥指纹",
+    "help": "可选；填写后严格比对远端主机公钥指纹（MD5格式如 aa:bb:...），防止连到伪造主机。可用命令 ssh-keygen -E md5 -lf /etc/ssh/ssh_host_ed25519_key.pub 获取"
+  }
+}

@@ -3,15 +3,21 @@
     "dftVal": "flink_standalone_deploy_ai_assist",
     "readonly": true
   },
+  "deployMode": {
+    "label": "部署方式",
+    "dftVal": "local",
+    "help": "local: Flink部署在TIS所在节点；remote: 通过SSH在远端主机部署Flink（SSH参数在remote子表单中配置）"
+  },
   "flinkDeployDir": {
     "label": "Flink部署目录",
     "dftVal": "/opt/misc",
-    "help": "设置本地Flink部署目录"
+    "help": "设置Flink部署目录（远端部署模式为目标主机上的路径）"
   },
   "dataDir": {
     "label": "插件目录",
     "dftVal": "com.qlangtech.tis.manage.common.Config.getDataDir().getAbsolutePath()",
-    "readonly": true
+    "readonly": true,
+    "help": "TIS插件目录（须包含libs/plugins/*.tpi）；远端部署模式要求先将该目录同步到目标主机"
   },
   "slot": {
     "dftVal": 1,
@@ -25,6 +31,6 @@
   "host": {
     "label": "主机地址",
     "dftVal": "com.qlangtech.tis.realtime.utils.NetUtils.getHost()",
-    "help": "部署flink所在的地址，需要是与TIS控制台同一个主机节点地址"
+    "help": "部署flink所在的主机地址：本机部署填TIS所在节点对外地址；远端部署填SSH目标主机地址"
   }
 }

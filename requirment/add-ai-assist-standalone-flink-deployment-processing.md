@@ -20,3 +20,47 @@
 
 已经写了一个骨架代码 StandaloneFlinkDeployingAIAssistSupport（路径为：tis-incr/tis-realtime-flink/src/main/java/com/qlangtech/plugins/incr/flink/launch/clustertype/StandaloneFlinkDeployingAIAssistSupport.java）
 的startProcess() 函数
+
+# v1 部署策略扩展说明（2026-12-17）
+
+在原「本机部署」基础上，通过 `deployMode` 字段支持两种部署策略，部署编排逻辑共用一套
+（执行通道抽象 `clustertype/deploy/DeployExecChannel`，本机实现 `LocalExecChannel`，
+远端 SSH 实现 `SshExecChannel`，SSH 客户端使用 `com.github.mwiede:jsch`）：
+
+## local（本机部署，默认值，兼容存量数据）
+行为与原实现一致；`isFlinkRunning` 由「本机端口探测」统一改为「注册地址 host:port 的 REST 探活」。
+
+## remote（远端SSH部署）
+1. 通过 SSH exec 在目标主机上执行校验/解压/启动命令，文件读写走 SFTP
+2. 支持密码认证与私钥文件认证两种方式（`authMethod`）
+3. 可选填写主机公钥指纹（`hostKeyFingerprint`，MD5 格式），非空则严格比对
+4. **要求远端预置**：flinkDeployDir 已存在且可写；dataDir 已存在且其中 libs/plugins/*.tpi
+   已同步（远端 flink 进程启动时依赖 `-Ddata.dir` 加载 TIS 插件），校验不通过直接报错拦截
+5. 部署包传输：更新中心下载到 TIS 本地临时文件 → SFTP 上传（进度按 10% 粒度通过
+   agentContext.sendMessage 上报）→ 远端 tar 解压 → 清理临时文件
+6. 探活/启动验证统一走 `http://{host}:{port}/overview` REST 端点（远端防火墙须放行该端口）
+7. **保存期远端可连接性测试（两段分工）**：SSH 连通+认证在宿主 `DefaultDesc.validateAll`
+   （经 createExecChannel）；REST 端口可达性探测在 `RemoteDeployMode.DftDesc.secondVerify`
+   （经 parentPostFormVals 取父插件 host/port）：端口已有监听→提示复用现有集群；
+   连接被拒绝→网络通畅、尚未部署（放行）；连接超时→疑似防火墙拦截，报错拦截保存
+
+## 约束与遗留
+- 本模块 scala-maven-plugin 3.2.2 的 scala-compile-first 阶段无法解析 `record` 语法，
+  deploy 包下的值对象使用普通 final class（ExecResult、SshConnParams）
+- v2 遗留项：远端 dataDir 的 .tpi 自动同步、多节点 workers、SSH 连接配置独立成可复用 ParamsConfig
+- 存量测试 TestCheckpointFactory 因 CKOn 类被无关提交删除而 testCompile 断（先天红，与本次无关）
+
+## deploySupport 整合进 Standalone（2026-12-17 第三步）
+
+`Standalone` 新增 `deploySupport` 属性（声明类型必须 ParamsConfig，候选经
+`Standalone.descFilter` 收窄为 AIAssistSupport 族），发布 job 时若 `flinkCluster` 指向的服务
+不可用则自动触发部署兜底：
+
+- 候选两个：`DeploySupportOff`（off，零字段，不开启兜底）/ `StandaloneFlinkDeployingAIAssistSupport`
+- `validateAll` 校验 deploySupport 的 host/port 与 flinkCluster 的 JobManager 地址一致（运行期
+  兜底依赖该约定：部署完成后原地址即存活，原配置直接可用；createNewFlinkCluster 按 attrVals
+  等值去重不会产生重复 FlinkCluster 配置）
+- 运行期兜底挂在 `AbstractClusterType.deploy` 入口的 `beforeDeploy` 钩子（两条启动链路
+  TISFlinkCDCStreamFactory / FlinkTaskNodeController 均汇聚于此）：`checkUseable` 失败且
+  deploySupport 非 off → 调 `deploySupport.startProcess()`（无参重载，幂等）→ 继续原发布流程；
+  off 时原样抛出 FLINK_INSTANCE_LOSS_OF_CONTACT，行为不变

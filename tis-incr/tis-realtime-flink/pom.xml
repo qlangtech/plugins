@@ -76,6 +76,13 @@
             <scope>compile</scope>
         </dependency>
 
+        <!-- 远端SSH部署Flink Standalone时使用的SSH客户端（活跃维护的jsch fork，零传递依赖） -->
+        <dependency>
+            <groupId>com.github.mwiede</groupId>
+            <artifactId>jsch</artifactId>
+            <version>0.2.11</version>
+        </dependency>
+
 
         <dependency>
             <groupId>com.qlangtech.tis</groupId>

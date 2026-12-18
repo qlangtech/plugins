@@ -3,7 +3,6 @@ package com.qlangtech.plugins.incr.flink.launch.ckpt;
 import com.alibaba.citrus.turbine.Context;
 import com.qlangtech.plugins.incr.flink.launch.CheckpointFactory;
 import com.qlangtech.plugins.incr.flink.launch.FlinkPropAssist;
-import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.extension.util.OverwriteProps;
 import com.qlangtech.tis.plugin.annotation.FormField;
@@ -36,7 +35,7 @@ public class DefaultCK extends CheckpointFactory {
     }
 
     @TISExtension()
-    public static class DefaultDescriptor extends Descriptor<CheckpointFactory> {
+    public static class DefaultDescriptor extends BaseCheckpointDescriptor {
         protected final FlinkPropAssist.Options<CheckpointFactory> opts = FlinkPropAssist.createOpts(this);
 
         public DefaultDescriptor() {
@@ -53,6 +52,11 @@ public class DefaultCK extends CheckpointFactory {
         @Override
         public String getDisplayName() {
             return SWITCH_ON;
+        }
+
+        @Override
+        public String shortComment() {
+            return "按固定间隔开启检查点";
         }
 
         private static final int MIN_INTERVAL = 5;

@@ -20,6 +20,8 @@ package com.qlangtech.plugins.incr.flink.launch;
 
 import com.qlangtech.tis.annotation.Public;
 import com.qlangtech.tis.extension.Describable;
+import com.qlangtech.tis.extension.Descriptor;
+import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtensible;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 
@@ -42,4 +44,16 @@ public abstract class CheckpointFactory implements Describable<CheckpointFactory
 
     public abstract void setProps(StreamExecutionEnvironment env);
 
+    @Override
+    public Descriptor<CheckpointFactory> getDescriptor() {
+        Descriptor<CheckpointFactory> descriptor = Describable.super.getDescriptor();
+        if (!(descriptor instanceof BaseCheckpointDescriptor)) {
+            throw new IllegalStateException("desc must type of " + BaseCheckpointDescriptor.class.getSimpleName());
+        }
+        return descriptor;
+    }
+
+    protected abstract static class BaseCheckpointDescriptor extends Descriptor<CheckpointFactory> implements DescriptorUseableShortComment {
+
+    }
 }

@@ -198,6 +198,7 @@ public class DefaultDataxProcessor extends DataxProcessor {
     @TISExtension()
     public static class DescriptorImpl extends Descriptor<IAppSource> implements IDescribableManipulate<DefaultDataXProcessorManipulate>, IEndTypeGetter {
         static final int MAX_RECEPT_LENGTH = 20;
+        static final int MAX_NAME_LENGTH = 40;
 
         public DescriptorImpl() {
             super();
@@ -219,6 +220,12 @@ public class DefaultDataxProcessor extends DataxProcessor {
         }
 
         public boolean validateName(IFieldErrorHandler msgHandler, Context context, String fieldName, String value) {
+            // 对应 tis_console_mysql.sql 中 project_name / app_name 列均为 varchar(40)，
+            // 超长会在后续执行期落 operation_log 等表时抛 MysqlDataTruncation
+            if (StringUtils.length(value) > MAX_NAME_LENGTH) {
+                msgHandler.addFieldError(context, fieldName, "长度不能超过" + MAX_NAME_LENGTH + "个字符");
+                return false;
+            }
             UploadPluginMeta pluginMeta = (UploadPluginMeta) context.get(UploadPluginMeta.KEY_PLUGIN_META);
             Objects.requireNonNull(pluginMeta, "pluginMeta can not be null");
             if (pluginMeta.isUpdate()) {

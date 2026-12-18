@@ -671,10 +671,5 @@ public class StandaloneFlinkDeployingAIAssistSupport extends AIAssistSupport<Sta
                 return false;
             }
         }
-
-        @Override
-        public String getDisplayName() {
-            return "Deploy Flink";
-        }
     }
 }

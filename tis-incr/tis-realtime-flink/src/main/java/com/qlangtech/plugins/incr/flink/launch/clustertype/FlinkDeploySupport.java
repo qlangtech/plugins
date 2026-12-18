@@ -1,6 +1,6 @@
 package com.qlangtech.plugins.incr.flink.launch.clustertype;
 
-import com.qlangtech.tis.extension.AIAssistSupport;
+import com.qlangtech.tis.extension.Describable;
 import com.qlangtech.tis.extension.Descriptor;
 
 /**
@@ -20,7 +20,7 @@ import com.qlangtech.tis.extension.Descriptor;
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/12/17
  */
-public abstract class FlinkDeploySupport extends AIAssistSupport<Standalone> {
+public abstract class FlinkDeploySupport implements Describable<FlinkDeploySupport> {
 
     public abstract static class BasicDescriptor extends Descriptor<FlinkDeploySupport> {
     }

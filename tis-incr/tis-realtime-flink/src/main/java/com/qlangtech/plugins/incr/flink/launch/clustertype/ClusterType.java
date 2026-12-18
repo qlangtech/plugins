@@ -28,6 +28,8 @@ import com.qlangtech.tis.datax.job.ServerLaunchToken;
 import com.qlangtech.tis.datax.job.ServerLaunchToken.FlinkClusterTokenManager;
 import com.qlangtech.tis.datax.job.ServerLaunchToken.FlinkClusterType;
 import com.qlangtech.tis.extension.Describable;
+import com.qlangtech.tis.extension.Descriptor;
+import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtensible;
 import com.qlangtech.tis.fullbuild.IFullBuildContext;
 import com.qlangtech.tis.lang.ErrorValue;
@@ -218,4 +220,17 @@ public abstract class ClusterType implements Describable<ClusterType>, IFlinkClu
     public abstract void removeInstance(TISFlinkCDCStreamFactory factory, TargetResName collection) throws Exception;
 
     public abstract FlinkClusterType getClusterType();
+
+    @Override
+    public Descriptor<ClusterType> getDescriptor() {
+        Descriptor<ClusterType> descriptor = Describable.super.getDescriptor();
+        if (!(descriptor instanceof BaseClusterTypeDescriptor)) {
+            throw new IllegalStateException("desc must type of " + BaseClusterTypeDescriptor.class.getSimpleName());
+        }
+        return descriptor;
+    }
+
+    protected abstract static class BaseClusterTypeDescriptor extends Descriptor<ClusterType> implements DescriptorUseableShortComment {
+
+    }
 }

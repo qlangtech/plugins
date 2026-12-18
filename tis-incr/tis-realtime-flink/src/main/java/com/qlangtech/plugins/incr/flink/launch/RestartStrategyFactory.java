@@ -18,16 +18,15 @@
 
 package com.qlangtech.plugins.incr.flink.launch;
 
-import com.qlangtech.tis.TIS;
 import com.qlangtech.tis.annotation.Public;
 import com.qlangtech.tis.extension.Describable;
 import com.qlangtech.tis.extension.Descriptor;
+import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtensible;
 import org.apache.flink.api.common.restartstrategy.RestartStrategies;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.RestartStrategyOptions;
 
-import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -37,6 +36,7 @@ import java.util.Optional;
  **/
 @Public
 @TISExtensible
+@SuppressWarnings("all")
 public abstract class RestartStrategyFactory implements Describable<RestartStrategyFactory> {
 
     public RestartStrategies.RestartStrategyConfiguration parseRestartStrategy() {
@@ -56,9 +56,16 @@ public abstract class RestartStrategyFactory implements Describable<RestartStrat
     }
 
     @Override
-    public final Descriptor<RestartStrategyFactory> getDescriptor() {
-        return Objects.requireNonNull(TIS.get().getDescriptor(this.getClass())
-                , "class:" + this.getClass().getName() + " relevant Descriptor can not be null");
+    public Descriptor<RestartStrategyFactory> getDescriptor() {
+        Descriptor<RestartStrategyFactory> descriptor = Describable.super.getDescriptor();
+        if (!(descriptor instanceof BaseRestartStrategyDescriptor)) {
+            throw new IllegalStateException("desc must type of " + BaseRestartStrategyDescriptor.class.getSimpleName());
+        }
+        return descriptor;
+    }
+
+    protected abstract static class BaseRestartStrategyDescriptor extends Descriptor<RestartStrategyFactory> implements DescriptorUseableShortComment {
+
     }
 
 }

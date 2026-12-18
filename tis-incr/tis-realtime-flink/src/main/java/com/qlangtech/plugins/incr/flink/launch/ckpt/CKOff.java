@@ -20,7 +20,6 @@ package com.qlangtech.plugins.incr.flink.launch.ckpt;
 
 import com.qlangtech.plugins.incr.flink.launch.CheckpointFactory;
 import com.qlangtech.tis.annotation.Public;
-import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.TISExtension;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 
@@ -41,10 +40,15 @@ public class CKOff extends CheckpointFactory {
     }
 
     @TISExtension()
-    public static class DefaultDescriptor extends Descriptor<CheckpointFactory> {
+    public static class DefaultDescriptor extends BaseCheckpointDescriptor {
         @Override
         public String getDisplayName() {
             return SWITCH_OFF;
+        }
+
+        @Override
+        public String shortComment() {
+            return "关闭检查点";
         }
     }
 }

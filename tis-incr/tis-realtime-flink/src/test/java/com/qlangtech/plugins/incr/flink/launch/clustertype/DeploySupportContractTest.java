@@ -36,7 +36,6 @@ public class DeploySupportContractTest {
         }
         assertFalse(new File(RES_DIR, "DeploySupportOff.json").exists());
         assertEquals("off", new DeploySupportOff.DftDesc().getDisplayName());
-        assertEquals("off", new DeploySupportOff().identityValue());
     }
 
     @Test
@@ -57,7 +56,6 @@ public class DeploySupportContractTest {
         assertTrue(jsonContent.containsKey(DeploySupportOn.KEY_AUTO_DEPLOY_REF));
 
         assertEquals("on", new DeploySupportOn.DftDesc().getDisplayName());
-        assertEquals("on", new DeploySupportOn().identityValue());
         // 抽象基类不建 json
         assertFalse(new File(RES_DIR, "FlinkDeploySupport.json").exists());
     }
@@ -95,13 +93,5 @@ public class DeploySupportContractTest {
         resolve.setAccessible(true);
         resolve.invoke(standalone);
         assertTrue(standalone.deploySupport instanceof DeploySupportOff);
-
-        // off 的 startProcess 永不执行
-        try {
-            new DeploySupportOff().startProcess(null, null, null);
-            throw new AssertionError("expect UnsupportedOperationException");
-        } catch (UnsupportedOperationException expect) {
-            // expected
-        }
     }
 }

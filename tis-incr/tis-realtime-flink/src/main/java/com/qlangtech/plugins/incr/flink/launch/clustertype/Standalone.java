@@ -28,7 +28,6 @@ import com.qlangtech.tis.config.flink.IFlinkCluster;
 import com.qlangtech.tis.config.flink.JobManagerAddress;
 import com.qlangtech.tis.coredefine.module.action.TargetResName;
 import com.qlangtech.tis.datax.job.ServerLaunchToken.FlinkClusterType;
-import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.lang.TisException;
 import com.qlangtech.tis.plugin.IPluginStore;
@@ -124,10 +123,15 @@ public class Standalone extends AbstractClusterType {
     }
 
     @TISExtension
-    public static class DftDescriptor extends Descriptor<ClusterType> {
+    public static class DftDescriptor extends BaseClusterTypeDescriptor {
         public DftDescriptor() {
             super();
             this.registerSelectOptions(KEY_FIELD_FLINK_CLUSTER, () -> ParamsConfig.getItems(IFlinkCluster.KEY_DISPLAY_NAME));
+        }
+
+        @Override
+        public String shortComment() {
+            return "连接已有独立集群";
         }
 
         @Override

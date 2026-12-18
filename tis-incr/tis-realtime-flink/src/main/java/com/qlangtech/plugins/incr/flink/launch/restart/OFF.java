@@ -21,7 +21,6 @@ package com.qlangtech.plugins.incr.flink.launch.restart;
 import com.qlangtech.plugins.incr.flink.launch.FlinkJobRestartStrategy;
 import com.qlangtech.plugins.incr.flink.launch.RestartStrategyFactory;
 import com.qlangtech.tis.annotation.Public;
-import com.qlangtech.tis.extension.Descriptor;
 import com.qlangtech.tis.extension.TISExtension;
 
 /**
@@ -31,10 +30,15 @@ import com.qlangtech.tis.extension.TISExtension;
 @Public
 public class OFF extends RestartStrategyFactory {
     @TISExtension()
-    public static class DefaultDescriptor extends Descriptor<RestartStrategyFactory> {
+    public static class DefaultDescriptor extends BaseRestartStrategyDescriptor {
         @Override
         public String getDisplayName() {
             return FlinkJobRestartStrategy.OFF.val;
+        }
+
+        @Override
+        public String shortComment() {
+            return "作业失败后不重启";
         }
     }
 }

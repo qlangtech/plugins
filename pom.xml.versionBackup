@@ -25,7 +25,7 @@
     <parent>
         <groupId>com.qlangtech.tis</groupId>
         <artifactId>tis</artifactId>
-        <version>5.0.0</version>
+        <version>5.1.0</version>
     </parent>
     <groupId>com.qlangtech.tis.plugins</groupId>
     <artifactId>tis-plugin-parent</artifactId>
@@ -68,7 +68,7 @@
         <module>tis-transformer</module>
 <!--        <module>tis-datax/tis-datax-dolphinscheduler-plugin</module>-->
         <module>tis-datax/tis-hive-shim-common</module>
-
+        <module>tis-ontology-plugin</module>
 
 
         <!--        <module>tis-solr-plugin</module>
@@ -104,7 +104,7 @@
                 <!--                <hudi.version>0.12.2</hudi.version>-->
                 <!--                <hive.version>3.1.3</hive.version>-->
 
-                <hudi.version>0.14.1</hudi.version>
+
 
                 <hive.version>3.1.3</hive.version>
 
@@ -181,7 +181,12 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <releaseProfiles></releaseProfiles>
         <arguments></arguments>
-        <argLine>-Xms768M -Xmx768M -Djava.awt.headless=true -XX:+HeapDumpOnOutOfMemoryError -XX:+TieredCompilation
+        <!-- JDK17 下扫 TIS 扩展需在 java.base/java.lang 上开启 add-opens：不开启时
+             DescriptorExtensionList 的懒加载会抛 InaccessibleObjectException
+             (ClassLoaderReflectionToolkit.<clinit> 反射 ClassLoader.findClass)，
+             依赖 descriptor 扫描的单测只能整条 Assume 跳过、静默失去覆盖。 -->
+        <argLine>--add-opens java.base/java.lang=ALL-UNNAMED
+            -Xms768M -Xmx768M -Djava.awt.headless=true -XX:+HeapDumpOnOutOfMemoryError -XX:+TieredCompilation
             -XX:TieredStopAtLevel=1
         </argLine>
 
@@ -314,13 +319,6 @@
                 <artifactId>tis-datax-test-common</artifactId>
                 <scope>test</scope>
                 <version>${project.version}</version>
-            </dependency>
-
-            <dependency>
-                <groupId>org.easymock</groupId>
-                <artifactId>easymock</artifactId>
-                <version>4.2</version>
-                <scope>test</scope>
             </dependency>
 
             <dependency>
@@ -464,7 +462,7 @@
             <dependency>
                 <groupId>org.mockito</groupId>
                 <artifactId>mockito-core</artifactId>
-                <version>3.3.3</version>
+                <version>4.11.0</version>
             </dependency>
             <dependency>
                 <groupId>org.powermock</groupId>
@@ -924,11 +922,7 @@
                     <artifactId>access-modifier-checker</artifactId>
                     <version>${access-modifier-checker.version}</version>
                 </plugin>
-                <plugin>
-                    <groupId>com.cloudbees</groupId>
-                    <artifactId>maven-license-plugin</artifactId>
-                    <version>1.8</version>
-                </plugin>
+<!--           。-->
                 <plugin> <!-- not gated by Incrementals profiles, since we want the incrementalify goal to be available from the start -->
                     <groupId>io.jenkins.tools.incrementals</groupId>
                     <artifactId>incrementals-maven-plugin</artifactId>
@@ -1256,49 +1250,49 @@
             <!--                </configuration>-->
             <!--            </plugin>-->
 
-            <plugin>
-                <groupId>com.cloudbees</groupId>
-                <artifactId>maven-license-plugin</artifactId>
-                <executions>
-                    <execution>
-                        <goals>
-                            <goal>process</goal>
-                        </goals>
-                        <phase>prepare-package</phase>
-                        <configuration>
-                            <!--requireCompleteLicenseInfo>true</requireCompleteLicenseInfo-->
-                            <generateLicenseXml>target/${project.artifactId}/WEB-INF/licenses.xml</generateLicenseXml>
-                            <inlineScript><![CDATA[
-                filter {
-                    def plugins = [] as Set
+<!--            <plugin>-->
+<!--                <groupId>com.mycila</groupId>-->
+<!--                <artifactId>license-maven-plugin</artifactId>-->
+<!--                <executions>-->
+<!--                    <execution>-->
+<!--                        <goals>-->
+<!--                            <goal>process</goal>-->
+<!--                        </goals>-->
+<!--                        <phase>prepare-package</phase>-->
+<!--                        <configuration>-->
+<!--                            &lt;!&ndash;requireCompleteLicenseInfo>true</requireCompleteLicenseInfo&ndash;&gt;-->
+<!--                            <generateLicenseXml>target/${project.artifactId}/WEB-INF/licenses.xml</generateLicenseXml>-->
+<!--                            <inlineScript><![CDATA[-->
+<!--                filter {-->
+<!--                    def plugins = [] as Set-->
 
-                    // collect all Jenkins plugins
-                    models.entrySet().each { e ->
-                        if (e.value.packaging=="hpi")
-                            plugins.add(e.key.id)
-                    }
+<!--                    // collect all Jenkins plugins-->
+<!--                    models.entrySet().each { e ->-->
+<!--                        if (e.value.packaging=="hpi")-->
+<!--                            plugins.add(e.key.id)-->
+<!--                    }-->
 
-                    // filter out dependencies that don't belong to this plugin
-                    models.entrySet().removeAll(models.entrySet().findAll { e ->
-                        def a = e.key;
+<!--                    // filter out dependencies that don't belong to this plugin-->
+<!--                    models.entrySet().removeAll(models.entrySet().findAll { e ->-->
+<!--                        def a = e.key;-->
 
-                        if (a.dependencyTrail.size()>0 && plugins.contains(a.dependencyTrail[1]))
-                            return true; // ignore transitive dependencies through other plugins
+<!--                        if (a.dependencyTrail.size()>0 && plugins.contains(a.dependencyTrail[1]))-->
+<!--                            return true; // ignore transitive dependencies through other plugins-->
 
-                        // if the dependency goes through jenkins core, we don't need to bundle it in the war
-                        // because jenkins-core comes in the <provided> scope, I think this is a bug in Maven that it puts such
-                        // dependencies into the artifact list.
-                        if (a.dependencyTrail.find { trail -> trail.contains(":hudson-core:") || trail.contains(":jenkins-core:") })
-                            return true;
+<!--                        // if the dependency goes through jenkins core, we don't need to bundle it in the war-->
+<!--                        // because jenkins-core comes in the <provided> scope, I think this is a bug in Maven that it puts such-->
+<!--                        // dependencies into the artifact list.-->
+<!--                        if (a.dependencyTrail.find { trail -> trail.contains(":hudson-core:") || trail.contains(":jenkins-core:") })-->
+<!--                            return true;-->
 
-                        return false;
-                    })
-                }
-              ]]></inlineScript>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
+<!--                        return false;-->
+<!--                    })-->
+<!--                }-->
+<!--              ]]></inlineScript>-->
+<!--                        </configuration>-->
+<!--                    </execution>-->
+<!--                </executions>-->
+<!--            </plugin>-->
 
             <!--  the following 2 plugins are for integration tests of plugin-pom only -->
             <!--

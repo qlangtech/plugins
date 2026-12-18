@@ -26,9 +26,7 @@ import com.alibaba.datax.common.element.DoubleColumn;
 import com.alibaba.datax.common.element.LongColumn;
 import com.alibaba.datax.common.element.StringColumn;
 import com.alibaba.datax.plugin.unstructuredstorage.Compress;
-import com.alibaba.datax.plugin.unstructuredstorage.reader.UnstructuredReader;
 import com.alibaba.datax.plugin.unstructuredstorage.writer.UnstructuredWriter;
-import com.google.common.collect.Lists;
 import com.qlangtech.tis.datax.Delimiter;
 import com.qlangtech.tis.datax.TimeFormat;
 import com.qlangtech.tis.extension.Descriptor;
@@ -37,7 +35,6 @@ import com.qlangtech.tis.plugin.IPluginStore.AfterPluginSaved;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
-import com.qlangtech.tis.plugin.datax.format.guesstype.GuessFieldType;
 import com.qlangtech.tis.plugin.datax.format.guesstype.IGuessColTypeFormatConfig;
 import com.qlangtech.tis.plugin.ds.CMeta;
 import com.qlangtech.tis.plugin.ds.DataType;
@@ -48,10 +45,8 @@ import org.apache.commons.lang.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Writer;
 import java.text.ParseException;
@@ -60,7 +55,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -69,6 +63,7 @@ import java.util.stream.Collectors;
  * @author: 百岁（baisui@qlangtech.com）
  * @create: 2023-08-06 13:49
  **/
+@SuppressWarnings("all")
 public abstract class BasicPainFormat extends FileFormat implements IGuessColTypeFormatConfig, AfterPluginSaved {
     private static final Logger logger = LoggerFactory.getLogger(BasicPainFormat.class);
     @FormField(ordinal = 13, type = FormFieldType.INPUTTEXT, advance = true, validate = {Validator.require})

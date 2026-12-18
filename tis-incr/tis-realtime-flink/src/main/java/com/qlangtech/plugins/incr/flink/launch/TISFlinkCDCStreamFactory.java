@@ -68,6 +68,7 @@ import static com.qlangtech.tis.extension.Descriptor.SWITCH_OFF;
  * @create: 2021-10-16 09:16
  **/
 @Public
+@SuppressWarnings("all")
 public class TISFlinkCDCStreamFactory extends IncrStreamFactory {
     public static final String NAME_FLINK_CDC = "Flink";
     private static final String KEY_FIELD_CHECKPOINT = "checkpoint";

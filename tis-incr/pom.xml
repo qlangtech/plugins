@@ -158,7 +158,7 @@
             <dependency>
                 <groupId>org.apache.flink</groupId>
                 <artifactId>flink-connector-postgres-cdc</artifactId>
-                <version>${flink.cdc.version}</version>
+                <version>${flink.cdc.upstream.version}</version>
                 <exclusions>
                     <exclusion>
                         <groupId>org.apache.flink</groupId>

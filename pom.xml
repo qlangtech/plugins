@@ -192,7 +192,7 @@
 
 
         <stapler-plugin.version>1.17</stapler-plugin.version>
-        <java.level>8</java.level>
+        <java.level>17</java.level>
         <!-- Change this property if you need your tests to be compiled with a different Java level than the plugin. -->
         <!-- Use only if strictly necessary. It may cause problems in your IDE. -->
         <java.level.test>${java.level}</java.level.test>
@@ -235,7 +235,9 @@
         <testcontainers.version>1.18.3</testcontainers.version>
         <powerjob.version>4.3.6</powerjob.version>
         <mariadb-java-client.version>3.4.1</mariadb-java-client.version>
-        <flink.cdc.version>3.4.0</flink.cdc.version>
+        <flink.cdc.version>3.7.0</flink.cdc.version>
+        <!-- upstream flink-cdc connector artifacts from maven central; suffixed with flink version since 3.6.0 -->
+        <flink.cdc.upstream.version>3.7.0-1.20</flink.cdc.upstream.version>
     </properties>
 
 
@@ -1147,7 +1149,7 @@
                 <extensions>true</extensions>
                 <configuration >
                     <pluginFirstClassLoader>true</pluginFirstClassLoader>
-                    <minimumJavaVersion>1.${java.level}</minimumJavaVersion>
+                    <minimumJavaVersion>${java.level}</minimumJavaVersion>
                     <classpathDependentExcludes>${maven-tpi-plugin.classpathDependentExcludes}
                     </classpathDependentExcludes>
                 </configuration>

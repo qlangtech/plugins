@@ -8,7 +8,9 @@ import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
 import com.qlangtech.tis.plugins.incr.flink.launch.clustertype.deploy.DftValHelper;
+import com.qlangtech.tis.realtime.utils.NetUtils;
 import com.qlangtech.tis.runtime.module.misc.IControlMsgHandler;
+import com.qlangtech.tis.runtime.module.misc.IFieldErrorHandler;
 
 import java.io.IOException;
 import java.net.ConnectException;
@@ -18,7 +20,7 @@ import java.net.SocketTimeoutException;
 
 /**
  * 远端SSH部署：通过 SSH 在目标主机上部署 Flink Standalone。
- * SSH 连接参数由本子类承载；要求目标主机已预置 flinkDeployDir 与
+ * 目标主机地址（host）与 SSH 连接参数由本子类承载；要求目标主机已预置 flinkDeployDir 与
  * dataDir（libs/plugins/*.tpi 已同步），校验不通过直接报错拦截。
  *
  * @author 百岁 (baisui@qlangtech.com)
@@ -30,24 +32,30 @@ public class RemoteDeployMode extends DeployMode {
     /** REST 端口可达性探测超时（毫秒） */
     static final int REST_PROBE_TIMEOUT_MS = 2000;
 
-    @FormField(ordinal = 0, type = FormFieldType.INPUTTEXT, validate = {Validator.require})
+    /**
+     * SSH 目标主机地址（原为宿主插件顶层字段，现按部署策略归属本子类）
+     */
+    @FormField(ordinal = 0, type = FormFieldType.INPUTTEXT, advance = false, validate = {Validator.require, Validator.hostWithoutPort})
+    public String host;
+
+    @FormField(ordinal = 1, type = FormFieldType.INPUTTEXT, validate = {Validator.require})
     public String sshUser;
 
-    @FormField(ordinal = 1, type = FormFieldType.INT_NUMBER, validate = {Validator.integer})
+    @FormField(ordinal = 2, type = FormFieldType.INT_NUMBER, validate = {Validator.integer})
     public Integer sshPort;
 
     /**
      * SSH 认证方式（多态嵌套子表单：password / privateKey）
      */
-    @FormField(ordinal = 2, validate = {Validator.require})
+    @FormField(ordinal = 3, validate = {Validator.require})
     public AuthMethod authMethod;
 
     @Override
-    public DeployExecChannel createExecChannel(String deployHost) {
+    public DeployExecChannel createExecChannel() {
         if (this.authMethod == null) {
             throw new IllegalStateException("authMethod can not be null, please select auth method first");
         }
-        return SshExecChannel.of(deployHost, getSshPort(), getSshUser(), this.authMethod);
+        return SshExecChannel.of(this.getHost(), getSshPort(), getSshUser(), this.authMethod);
     }
 
     @Override
@@ -56,9 +64,24 @@ public class RemoteDeployMode extends DeployMode {
         return true;
     }
 
+    /**
+     * 远端部署：不写 -DnotFetchFromCenterRepository（在线运行）。任务 manifest 恒携带 per-app tpi
+     * （flink/&lt;appName&gt;.tpi，应用部署后才存在），远端节点只能经中心仓库在线同步获取；
+     * 同时部署编排会在每次 startProcess 时幂等清除存量 config.yaml 中的离线标记
+     */
+    @Override
+    public boolean notFetchFromCenterRepository() {
+        return false;
+    }
+
     // ===================================================================
     //  getter（json dftVal 兜底，物化完整子树约定：XStream 不走字段初值）
     // ===================================================================
+
+    @Override
+    public String getHost() {
+        return this.host != null ? this.host : NetUtils.getHost();
+    }
 
     public String getSshUser() {
         return this.sshUser != null ? this.sshUser : DftValHelper.sshUser();
@@ -114,19 +137,21 @@ public class RemoteDeployMode extends DeployMode {
          * <ul>
          *     <li>SSH 连通+认证测试已在宿主 DefaultDesc.validateAll 阶段经 createExecChannel 完成，
          *     失败则不会走到本阶段；</li>
-         *     <li>本阶段补测 Flink REST 端口（经 parentPostFormVals 取父插件 host/port，REST 端口与
-         *     SSH 端口不同，远端防火墙须对该端口放行）。</li>
+         *     <li>本阶段补测 Flink REST 端口（host 取本子表单实例、port 经 parentPostFormVals 取父插件，
+         *     REST 端口与 SSH 端口不同，远端防火墙须对该端口放行）。</li>
          * </ul>
          */
         @Override
         public boolean secondVerify(IControlMsgHandler msgHandler, Context context, PostFormVals postFormVals, PostFormVals parentPostFormVals) {
+            RemoteDeployMode remote = postFormVals.newInstance();
             StandaloneFlinkDeployingAIAssistSupport hostPlugin = parentPostFormVals.newInstance();
 
-            ProbeResult probe = probeRestPort(hostPlugin.host, hostPlugin.port);
+            String remoteHost = remote.getHost();
+            ProbeResult probe = probeRestPort(remoteHost, hostPlugin.port);
             switch (probe) {
                 case OPEN: {
                     // 已有服务监听，大概率是已部署的 Flink，部署流程会复用
-                    msgHandler.addActionMessage(context, "主机 " + hostPlugin.host + ":" + hostPlugin.port
+                    msgHandler.addActionMessage(context, "主机 " + remoteHost + ":" + hostPlugin.port
                             + " 已有服务监听，部署时将复用现有集群");
                     return true;
                 }
@@ -135,12 +160,23 @@ public class RemoteDeployMode extends DeployMode {
                     return true;
                 }
                 default: {
-                    msgHandler.addErrorMessage(context, "主机 " + hostPlugin.host + " 的 Flink REST 端口 "
+                    msgHandler.addErrorMessage(context, "主机 " + remoteHost + " 的 Flink REST 端口 "
                             + hostPlugin.port + " 连接超时（疑似被防火墙拦截或地址不可达），"
                             + "远端部署要求该端口对TIS节点可访问");
                     return false;
                 }
             }
+        }
+
+        /**
+         * 目标主机地址可达性校验（自宿主 DefaultDesc 迁来，随 {@link RemoteDeployMode#host} 字段归属本描述符）
+         */
+        public boolean validateHost(IFieldErrorHandler msgHandler, Context context, String fieldName, String value) {
+            if (!NetUtils.isReachable(value)) {
+                msgHandler.addFieldError(context, fieldName, "地址不可用");
+                return false;
+            }
+            return true;
         }
 
         @Override

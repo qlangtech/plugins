@@ -43,7 +43,7 @@ public class DeployModePluginContractTest {
         assertFalse(new File(RES_DIR, "AuthMethod.json").exists());
 
         // 带字段子类：必须有 json 且覆盖全部 @FormField 字段
-        assertJsonCoversAllFormFields(RemoteDeployMode.class, "sshUser", "sshPort", "authMethod");
+        assertJsonCoversAllFormFields(RemoteDeployMode.class, "host", "sshUser", "sshPort", "authMethod");
         assertJsonCoversAllFormFields(PasswordAuthMethod.class, "sshPassword");
         assertJsonCoversAllFormFields(PrivateKeyAuthMethod.class, "sshPrivateKeyPath", "hostKeyFingerprint");
     }
@@ -89,9 +89,13 @@ public class DeployModePluginContractTest {
         RemoteDeployMode remote = new RemoteDeployMode();
         assertEquals(22, remote.getSshPort());
         assertEquals(System.getProperty("user.name"), remote.getSshUser());
+        // host 无 json dftVal（目标主机须显式填写），getter 兜底返本机地址
+        assertEquals(com.qlangtech.tis.realtime.utils.NetUtils.getHost(), remote.getHost());
 
+        remote.host = "10.15.2.33";
         remote.sshPort = 2222;
         remote.sshUser = "deploy";
+        assertEquals("10.15.2.33", remote.getHost());
         assertEquals(2222, remote.getSshPort());
         assertEquals("deploy", remote.getSshUser());
     }

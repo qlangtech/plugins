@@ -225,6 +225,14 @@ public class SshExecChannel implements DeployExecChannel {
         URL tarUrl = UpdateCenterResource.getTISTarPkg(tarPkgName);
         File tempTar = Files.createTempFile("tis-flink-deploy-", ".tar.gz").toFile();
         try {
+            // 远端目标目录不存在则创建（解压落点由调用方显式指定，如 flink 主目录；
+            // SFTP 上传目标与后续 cd 解压都要求目录已存在）
+            ExecResult mkdirResult = exec("mkdir -p " + shQuote(targetDirPath));
+            if (!mkdirResult.success()) {
+                throw new IOException("remote mkdir -p failed:" + targetDirPath
+                        + ", detail:" + mkdirResult.combinedOutput());
+            }
+
             HttpUtils.get(tarUrl, new StreamProcess<Void>() {
                 @Override
                 public Void p(int status, InputStream stream, java.util.Map<String, java.util.List<String>> headers)

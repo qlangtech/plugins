@@ -1,4 +1,8 @@
 {
+  "host": {
+    "label": "目标主机地址",
+    "help": "Flink部署所在的SSH目标主机地址（不含端口）"
+  },
   "sshUser": {
     "label": "SSH用户",
     "dftVal": "com.qlangtech.tis.plugins.incr.flink.launch.clustertype.deploy.DftValHelper.sshUser()",

@@ -112,7 +112,7 @@ public class Standalone extends AbstractClusterType {
         } catch (TisException unavailable) {
             if (this.deploySupport instanceof DeploySupportOn deployOn) {
                 // 自动部署兜底：幂等（服务已存活则复用现有集群）；部署后原 flinkCluster 地址即存活
-                // （一致性校验保证 deploySupport.host/port 与 flinkCluster 地址一致），后续发布流程不变
+                // （一致性校验保证 deploySupport 的目标地址 getHost()/port 与 flinkCluster 一致），后续发布流程不变
                 logger.info("flinkCluster:{} unreachable, fallback to auto deploy support", this.flinkCluster);
                 deployOn.getDeploySupportCfg().startProcess();
             } else {
@@ -140,6 +140,11 @@ public class Standalone extends AbstractClusterType {
                 Standalone standalone = postFormVals.newInstance();
                 standalone.checkUseable(null, false, -1);
             } catch (TisException e) {
+                if (e.errCode.map((ec)
+                                -> ec.getCode() == TisException.ErrorCode.FLINK_INSTANCE_LOSS_OF_CONTACT)
+                        .isPresent()) {
+                    // 说明远端flink 端口：8081还没有启动，或许是压根没有部署，或许是部署了而还没有启动都有可能
+                }
                 msgHandler.addFieldError(context, KEY_FIELD_FLINK_CLUSTER, e.getMessage());
                 return false;
             }
@@ -148,30 +153,73 @@ public class Standalone extends AbstractClusterType {
 
         @Override
         protected boolean validateAll(IControlMsgHandler msgHandler, Context context, PostFormVals postFormVals) {
-            if (!this.verify(msgHandler, context, postFormVals)) {
-                return false;
-            }
-            // 一致性校验：deploySupport 引用的部署支持插件 host/port 必须与 flinkCluster 指向的
-            // JobManager 地址一致（运行期自动部署兜底依赖该约定：部署完成后原 flinkCluster 地址即存活）
             Standalone standalone = postFormVals.newInstance();
+
+            // ① 一致性校验前置（纯配置级、无 IO）：deploySupport 引用的部署支持插件必须可解析，且
+            // host/port 与 flinkCluster 指向的 JobManager 地址一致（运行期自动部署兜底依赖该约定：
+            // 部署完成后原 flinkCluster 地址即存活）。配置级校验先行 fail-fast，避免耗时数分钟的
+            // 自动部署因地址不一致而白跑
+            StandaloneFlinkDeployingAIAssistSupport deploySupportCfg = null;
             if (standalone.deploySupport instanceof DeploySupportOn deployOn) {
-                StandaloneFlinkDeployingAIAssistSupport deploySupport;
                 try {
-                    deploySupport = deployOn.getDeploySupportCfg();
+                    deploySupportCfg = deployOn.getDeploySupportCfg();
                 } catch (IllegalStateException e) {
                     msgHandler.addFieldError(context, KEY_FIELD_DEPLOY_SUPPORT, e.getMessage());
                     return false;
                 }
                 JobManagerAddress jmAddr = standalone.getClusterCfg().getJobManagerAddress();
-                if (!StringUtils.equals(jmAddr.host, deploySupport.host)
-                        || jmAddr.port != deploySupport.port.intValue()) {
+                if (!StringUtils.equals(jmAddr.host, deploySupportCfg.getHost())
+                        || jmAddr.port != deploySupportCfg.port.intValue()) {
                     msgHandler.addFieldError(context, KEY_FIELD_DEPLOY_SUPPORT,
                             "deploySupport 中的 host/port 必须与 flinkCluster 的 JobManager 地址一致："
                                     + jmAddr.host + ":" + jmAddr.port);
                     return false;
                 }
             }
-            return true;
+
+            // ② 连通性探测（保存链路走 FIRST_VALIDATE 只进本方法，verify 是「校验」按钮通道不触发部署）
+            try {
+                standalone.checkUseable(null, false, -1);
+                return true;
+            } catch (TisException e) {
+                boolean lossOfContact = e.errCode
+                        .map((ec) -> ec.getCode() == TisException.ErrorCode.FLINK_INSTANCE_LOSS_OF_CONTACT)
+                        .orElse(false);
+                // 说明远端flink 端口：8081还没有启动，或许是压根没有部署，或许是部署了而还没有启动都有可能
+                if (!lossOfContact || deploySupportCfg == null) {
+                    // deploySupport=off 或非失联类错误：保持原行为，flinkCluster 字段报错
+                    msgHandler.addFieldError(context, KEY_FIELD_FLINK_CLUSTER, e.getMessage());
+                    return false;
+                }
+
+                // ③ 自动部署兜底：环境不支持（Windows / remote 模式环境校验不过）直接拦截
+                if (!deploySupportCfg.environmentSupport()) {
+                    msgHandler.addFieldError(context, KEY_FIELD_DEPLOY_SUPPORT,
+                            "当前环境不支持自动部署flink standalone集群");
+                    return false;
+                }
+                logger.info("flinkCluster:{} unreachable, try auto deploy support before save"
+                        , standalone.flinkCluster);
+                try {
+                    // 幂等（服务已存活则复用现有集群）；部署完成原 flinkCluster 地址即存活
+                    deploySupportCfg.startProcess();
+                } catch (Exception deployErr) {
+                    msgHandler.addFieldError(context, KEY_FIELD_DEPLOY_SUPPORT,
+                            "自动部署flink standalone集群失败：" + deployErr.getMessage());
+                    logger.error(deployErr.getMessage(), deployErr);
+                    return false;
+                }
+
+                // ④ 部署完成后复检：通了才算校验成功
+                try {
+                    standalone.checkUseable(null, false, -1);
+                    return true;
+                } catch (TisException recheckErr) {
+                    msgHandler.addFieldError(context, KEY_FIELD_FLINK_CLUSTER,
+                            "自动部署完成但flinkCluster仍无法连接：" + recheckErr.getMessage());
+                    return false;
+                }
+            }
         }
 
         @Override

@@ -46,10 +46,11 @@ public interface DeployExecChannel extends AutoCloseable {
     long totalPhysicalMemoryMB();
 
     /**
-     * 从 TIS 更新中心下载 tar 部署包，并解压安装到目标目录
+     * 从 TIS 更新中心下载 tar 部署包，将包内条目按 tar 内路径直接解压到目标目录
+     * （不依赖 tar 包自带一级目录；目录不存在则自动创建）
      *
      * @param tarPkgName      更新中心中的包名，如 flink-tis-1.20.1-bin.tar.gz
-     * @param targetDirPath   解压目标目录（tar 内一级目录会落在该目录下）
+     * @param targetDirPath   解压目标目录
      * @param progressPercent 传输进度回调（0-100），可为 null；回调可能来自其他线程
      */
     void installTarPkg(String tarPkgName, String targetDirPath, IntConsumer progressPercent) throws IOException;

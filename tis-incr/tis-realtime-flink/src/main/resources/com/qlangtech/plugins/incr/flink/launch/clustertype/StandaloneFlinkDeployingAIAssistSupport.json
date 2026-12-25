@@ -27,10 +27,5 @@
     "label": "Flink Port",
     "dftVal": "8081",
     "help": "Flink 暴露的的REST API Http 端口"
-  },
-  "host": {
-    "label": "主机地址",
-    "dftVal": "com.qlangtech.tis.realtime.utils.NetUtils.getHost()",
-    "help": "部署flink所在的主机地址：本机部署填TIS所在节点对外地址；远端部署填SSH目标主机地址"
   }
 }

@@ -34,8 +34,8 @@
 1. 通过 SSH exec 在目标主机上执行校验/解压/启动命令，文件读写走 SFTP
 2. 支持密码认证与私钥文件认证两种方式（`authMethod`）
 3. 可选填写主机公钥指纹（`hostKeyFingerprint`，MD5 格式），非空则严格比对
-4. **要求远端预置**：flinkDeployDir 已存在且可写；dataDir 已存在且其中 libs/plugins/*.tpi
-   已同步（远端 flink 进程启动时依赖 `-Ddata.dir` 加载 TIS 插件），校验不通过直接报错拦截
+4. **要求远端预置**：flinkDeployDir 已存在且可写（dataDir 的 libs/plugins 预置要求已废止，
+   见下方「offline 标记按 deployMode 多态拆分」）
 5. 部署包传输：更新中心下载到 TIS 本地临时文件 → SFTP 上传（进度按 10% 粒度通过
    agentContext.sendMessage 上报）→ 远端 tar 解压 → 清理临时文件
 6. 探活/启动验证统一走 `http://{host}:{port}/overview` REST 端点（远端防火墙须放行该端口）
@@ -43,6 +43,29 @@
    （经 createExecChannel）；REST 端口可达性探测在 `RemoteDeployMode.DftDesc.secondVerify`
    （经 parentPostFormVals 取父插件 host/port）：端口已有监听→提示复用现有集群；
    连接被拒绝→网络通畅、尚未部署（放行）；连接超时→疑似防火墙拦截，报错拦截保存
+
+## offline 标记按 deployMode 多态拆分（2026-12-25）
+
+原实现（需求第 3.1 条）对所有部署模式一律写入 `-DnotFetchFromCenterRepository=true`，导致
+remote 部署的 flink 节点首次任务提交时插件目录为空、TIS 初始化报
+`have not found any plugin in :<dataDir>/libs/plugins`（`CenterResource.copyFromRemote2Local`
+离线短路静默跳过全部下载）。根因有二：
+
+1. v1 的「远端预置 libs/plugins」始终未实现（v2 遗留项），且实际不可实现——job manifest 恒携带
+   per-app tpi 元数据（`flink/<appName>.tpi`，`PluginAndCfgsSnapshot.createFlinkIncrJobManifestCfgAttrs`），
+   应用都是部署之后才创建的，远端离线永远拿不到它；
+2. offline 的真实意图只是 local 模式下 flink 进程与 TIS console 共享本机 dataDir 中已就绪的 tpi。
+
+修复：`DeployMode` 新增多态方法 `notFetchFromCenterRepository()`——`LocalDeployMode` 返回 true
+（保持离线共享本机 tpi）、`RemoteDeployMode` 返回 false（不写该参数，在线同步）；config.yaml
+修改逻辑中对离线标记的清除保持无条件（幂等修正已部署 remote 集群的残留标记）；local 模式
+部署期校验 dataDir/libs/plugins 已含 .tpi（fail-fast），remote 模式跳过该预置要求。tis-solr 侧
+`PluginAndCfgsSnapshot.synchronizTpisAndConfs` 同步补防呆：待更新插件全部下载失败时抛出
+带根因提示的异常，不再拖到 PluginManager 初始化深处报误导性错误。
+
+**存量集群处置**：集群运行中时 `startProcess` 在 `isFlinkRunning()` 早退不会重写 config.yaml，
+已部署的 remote 集群需手工移除 config.yaml 中的 `-DnotFetchFromCenterRepository=true` 并重启，
+或停集群后重跑部署流程。
 
 ## 约束与遗留
 - 本模块 scala-maven-plugin 3.2.2 的 scala-compile-first 阶段无法解析 `record` 语法，

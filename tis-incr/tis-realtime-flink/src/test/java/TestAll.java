@@ -16,13 +16,14 @@
  * limitations under the License.
  */
 
+import com.qlangtech.plugins.incr.flink.cdc.TestAbstractRowDataMapper;
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
 
 /**
- * 当前无可离线运行的单元测试(全部依赖外部环境,见 TEST_SKIP_REPORT.md)。
+ * 可离线运行的单元测试套件（其余测试依赖外部环境,见 TEST_SKIP_REPORT.md）。
  */
 @RunWith(Suite.class)
-@Suite.SuiteClasses({})
+@Suite.SuiteClasses({TestAbstractRowDataMapper.class})
 public class TestAll {
 }

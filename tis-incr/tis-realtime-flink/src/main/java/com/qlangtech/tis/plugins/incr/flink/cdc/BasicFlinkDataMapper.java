@@ -64,6 +64,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -132,48 +133,67 @@ public abstract class BasicFlinkDataMapper<IMPLDATA extends DATA, DATA> implemen
 
         @Override
         public FlinkCol intType(DataType type) {
-            return new FlinkCol(meta, type
+            return createFlinkCol(() -> new FlinkCol(meta, type
                     , new AtomicDataType(new IntType(nullable)) //
                     , new IntegerConvert()
                     , new IntegerConvert()
                     , new FlinkCDCPipelineEventProcess(org.apache.flink.cdc.common.types.DataTypes.INT(), new IntegerConvert())
-                    , RowFieldGetterFactory.intGetter(meta.getName(), colIndex));
+                    , RowFieldGetterFactory.intGetter(meta.getName(), colIndex)));
         }
 
 
         @Override
         public FlinkCol smallIntType(DataType dataType) {
-            return new FlinkCol(meta, dataType,
+            return createFlinkCol(() -> new FlinkCol(meta, dataType,
                     new AtomicDataType(new SmallIntType(nullable))
                     , new ShortConvert()
                     , new RowShortConvert()
                     , new FlinkCDCPipelineEventProcess(org.apache.flink.cdc.common.types.DataTypes.SMALLINT(), new ShortConvert())
-                    , RowFieldGetterFactory.smallIntGetter(meta.getName(), colIndex));
+                    , RowFieldGetterFactory.smallIntGetter(meta.getName(), colIndex)));
         }
 
 
         @Override
         public FlinkCol tinyIntType(DataType dataType) {
-            return new FlinkCol(meta, dataType,
+            return createFlinkCol(() -> new FlinkCol(meta, dataType,
                     new AtomicDataType(new TinyIntType(nullable))
                     //         , DataTypes.TINYINT()
                     , new TinyIntConvertByte()
                     , new TinyIntConvertByte()
                     , new FlinkCDCPipelineEventProcess(org.apache.flink.cdc.common.types.DataTypes.TINYINT(), new TinyIntConvertByte())
-                    , new RowFieldGetterFactory.ByteGetter(meta.getName(), colIndex));
+                    , new RowFieldGetterFactory.ByteGetter(meta.getName(), colIndex)));
         }
 
 
         @Override
         public FlinkCol floatType(DataType type) {
-            return new FlinkCol(meta, type
+            return createFlinkCol(() -> new FlinkCol(meta, type
                     , DataTypes.FLOAT()
                     , new FloatDataConvert()
                     , new FloatDataConvert()
                     , new FlinkCDCPipelineEventProcess(org.apache.flink.cdc.common.types.DataTypes.FLOAT(), new FloatDataConvert())
-                    , new RowFieldGetterFactory.FloatGetter(meta.getName(), colIndex));
+                    , new RowFieldGetterFactory.FloatGetter(meta.getName(), colIndex)));
         }
 
+        private FlinkCol createFlinkCol(Supplier<FlinkCol> func) {
+            try {
+                return func.get();
+            } catch (Exception e) {
+                throw new RuntimeException("col[" + colIndex + "]:" + meta.getName() + ",type:" + meta.getType(), e);
+            }
+        }
+
+        /**
+         * decimal 类列在构造 FlinkCol 前已将 precision/scale 归一化，归一化值才是校验异常的直接成因，
+         * 需要在异常信息中体现，故提供携带自定义上下文的包裹方法
+         */
+        private FlinkCol createFlinkCol(Supplier<FlinkCol> func, String ctxMsg) {
+            try {
+                return func.get();
+            } catch (Exception e) {
+                throw new RuntimeException(ctxMsg, e);
+            }
+        }
 
         /**
          * <pre>
@@ -196,7 +216,7 @@ public abstract class BasicFlinkDataMapper<IMPLDATA extends DATA, DATA> implemen
          */
         @Override
         public FlinkCol timeType(DataType type) {
-            return new FlinkCol(meta //
+            return createFlinkCol(() -> new FlinkCol(meta //
                     , type
                     // , DataTypes.TIME(3) //
                     , DataTypes.TIME()
@@ -204,117 +224,123 @@ public abstract class BasicFlinkDataMapper<IMPLDATA extends DATA, DATA> implemen
                     , new LocalTimeConvert() // rowProcess
                     , new FlinkCDCPipelineEventProcess(org.apache.flink.cdc.common.types.DataTypes.TIME(), new DTOLocalTimeConvert())
                     // , (rowData) -> Time.valueOf(LocalTime.ofNanoOfDay(rowData.getInt(colIndex) * 1_000_000L))
-                    , new RowFieldGetterFactory.TimeGetter(meta.getName(), colIndex));
+                    , new RowFieldGetterFactory.TimeGetter(meta.getName(), colIndex)));
         }
 
 
         @Override
         public FlinkCol bigInt(DataType type) {
-            return new FlinkCol(meta
+            return createFlinkCol(() -> new FlinkCol(meta
                     , type
                     , new AtomicDataType(new BigIntType(nullable))
                     // , DataTypes.BIGINT()
                     , new LongConvert()
                     , new LongConvert()
                     , new FlinkCDCPipelineEventProcess(org.apache.flink.cdc.common.types.DataTypes.BIGINT(), new LongConvert())
-                    , new RowFieldGetterFactory.BigIntGetter(meta.getName(), colIndex));
+                    , new RowFieldGetterFactory.BigIntGetter(meta.getName(), colIndex)));
         }
 
 
+        @Override
         public FlinkCol decimalType(DataType type) {
             int[] normalize = DataTypeMeta.normalizeDecimalPrecisionAndScale(type);
             int precision = normalize[0];// type.getColumnSize();
             Integer scale = normalize[1];// type.getDecimalDigits();
-//            if (precision < 1 || precision > DataTypeMeta.DEFAULT_DECIMAL_PRECISION) {
-//                precision = DataTypeMeta.DEFAULT_DECIMAL_PRECISION;
-//            }
-            try {
-                return new FlinkCol(meta, type, //DataTypes.DECIMAL(precision, scale)
-                        new AtomicDataType(new DecimalType(nullable, precision, scale))
-                        , new DecimalConvert(precision, scale)
-                        , FlinkCol.NoOp()
-                        , new FlinkCDCPipelineEventProcess(
-                        org.apache.flink.cdc.common.types.DataTypes.DECIMAL(precision, scale)
-                        , new FlinkPipelineDecimalConvert(precision, scale))
-                        , new RowFieldGetterFactory.DecimalGetter(meta.getName(), colIndex));
-            } catch (Exception e) {
-                throw new RuntimeException("colName:" + meta.getName() + ",type:" + type.toString() + ",precision:" + precision + ",scale:" + scale, e);
-            }
+            return createFlinkCol(() -> new FlinkCol(meta, type, //DataTypes.DECIMAL(precision, scale)
+                    new AtomicDataType(new DecimalType(nullable, precision, scale))
+                    , new DecimalConvert(precision, scale)
+                    , FlinkCol.NoOp()
+                    , new FlinkCDCPipelineEventProcess(
+                    org.apache.flink.cdc.common.types.DataTypes.DECIMAL(precision, scale)
+                    , new FlinkPipelineDecimalConvert(precision, scale))
+                    , new RowFieldGetterFactory.DecimalGetter(meta.getName(), colIndex))
+                    , "col[" + colIndex + "]:" + meta.getName() + ",type:" + type + ",precision:" + precision + ",scale:" + scale);
         }
 
 
         @Override
         public FlinkCol doubleType(DataType type) {
-            return new FlinkCol(meta, type
+            return createFlinkCol(() -> new FlinkCol(meta, type
                     , DataTypes.DOUBLE()
                     , new FlinkCDCPipelineEventProcess(org.apache.flink.cdc.common.types.DataTypes.DOUBLE(), FlinkCol.NoOp())
-                    , new RowFieldGetterFactory.DoubleGetter(meta.getName(), colIndex));
+                    , new RowFieldGetterFactory.DoubleGetter(meta.getName(), colIndex)));
         }
 
         @Override
         public FlinkCol dateType(DataType type) {
-            return new FlinkCol(meta, type, new AtomicDataType(new DateType(nullable))
+            return createFlinkCol(() -> new FlinkCol(meta, type, new AtomicDataType(new DateType(nullable))
                     , new DateConvert()
                     , FlinkCol.LocalDate()
                     , new FlinkCDCPipelineEventProcess(org.apache.flink.cdc.common.types.DataTypes.DATE(), new DateConvert())
-                    , new RowFieldGetterFactory.DateGetter(meta.getName(), colIndex));
+                    , new RowFieldGetterFactory.DateGetter(meta.getName(), colIndex)));
         }
 
         @Override
         public FlinkCol timestampType(DataType type) {
-            return new FlinkCol(meta, type
+            return createFlinkCol(() -> new FlinkCol(meta, type
                     , new AtomicDataType(new TimestampType(nullable, 3))
                     , new TimestampDataConvert()
                     , new FlinkCol.DateTimeProcess()
                     , new FlinkCDCPipelineEventProcess(org.apache.flink.cdc.common.types.DataTypes.TIMESTAMP(), new FlinkCDCPipelineEventTimestampDataConvert())
-                    , new RowFieldGetterFactory.TimestampGetter(meta.getName(), colIndex));
+                    , new RowFieldGetterFactory.TimestampGetter(meta.getName(), colIndex)));
         }
 
         @Override
         public FlinkCol bitType(DataType type) {
-            return new FlinkCol(meta, type, DataTypes.TINYINT()
+            return createFlinkCol(() -> new FlinkCol(meta, type, DataTypes.TINYINT()
                     , FlinkCol.Byte()
                     , FlinkCol.Byte()
                     , new FlinkCDCPipelineEventProcess(org.apache.flink.cdc.common.types.DataTypes.BOOLEAN(), new PipelineBooleanProcess())
-                    , new ByteGetter(meta.getName(), colIndex));
+                    , new ByteGetter(meta.getName(), colIndex)));
         }
 
         @Override
         public FlinkCol boolType(DataType dataType) {
-            FlinkCol fcol = new FlinkCol(meta
-                    , dataType //
-                    , DataTypes.BOOLEAN() //
-                    , new FlinkCol.BoolProcess() //
-                    , FlinkCol.NoOp() //
-                    , new FlinkCDCPipelineEventProcess(org.apache.flink.cdc.common.types.DataTypes.BOOLEAN(), new FlinkCol.BoolProcess()) //
-                    , new RowFieldGetterFactory.BoolGetter(meta.getName(), colIndex));
-            return fcol.setSourceDTOColValProcess(new BiFunction() {
-                @Override
-                public Object apply(Object o) {
-                    if (o instanceof Number) {
-                        return ((Number) o).shortValue() > 0;
+            return createFlinkCol(() -> {
+                FlinkCol fcol = new FlinkCol(meta
+                        , dataType //
+                        , DataTypes.BOOLEAN() //
+                        , new FlinkCol.BoolProcess() //
+                        , FlinkCol.NoOp() //
+                        , new FlinkCDCPipelineEventProcess(org.apache.flink.cdc.common.types.DataTypes.BOOLEAN(), new FlinkCol.BoolProcess()) //
+                        , new RowFieldGetterFactory.BoolGetter(meta.getName(), colIndex));
+                return fcol.setSourceDTOColValProcess(new BiFunction() {
+                    @Override
+                    public Object apply(Object o) {
+                        if (o instanceof Number) {
+                            return ((Number) o).shortValue() > 0;
+                        }
+                        return (Boolean) o;
                     }
-                    return (Boolean) o;
-                }
+                });
             });
         }
 
 
         @Override
         public FlinkCol blobType(DataType type) {
-            FlinkCol col = new FlinkCol(meta, type, DataTypes.BYTES()
-                    , new BinaryRawValueDataConvert()
-                    , new BinaryRawValueDataConvert()
-                    , new FlinkCDCPipelineEventProcess(
-                    org.apache.flink.cdc.common.types.DataTypes.VARBINARY(type.getColumnSize()), new BinaryRawValueDataConvert())
-                    , new RowFieldGetterFactory.BlobGetter(meta.getName(), colIndex));
-            return col.setSourceDTOColValProcess(new BinaryRawValueDTOConvert());
+            return createFlinkCol(() -> {
+                // MySQL 的 GEOMETRY 族（POINT/LINESTRING/POLYGON 等）列在 JDBC 元数据中上报为 Types.BINARY
+                // 且 columnSize 恒为 0，而 Flink CDC 的 VarBinaryType 要求 length 在 [1, Integer.MAX_VALUE]
+                // 区间，此时退化为无长度限制的 VARBINARY(MAX_LENGTH)
+                int colSize = type.getColumnSize();
+                org.apache.flink.cdc.common.types.VarBinaryType varBinaryType = (colSize > 0)
+                        ? org.apache.flink.cdc.common.types.DataTypes.VARBINARY(colSize)
+                        : org.apache.flink.cdc.common.types.DataTypes.BYTES();
+                FlinkCol col = new FlinkCol(meta, type, DataTypes.BYTES()
+                        , new BinaryRawValueDataConvert()
+                        , new BinaryRawValueDataConvert()
+                        , new FlinkCDCPipelineEventProcess(
+                        varBinaryType, new BinaryRawValueDataConvert())
+                        , new RowFieldGetterFactory.BlobGetter(meta.getName(), colIndex));
+                return col.setSourceDTOColValProcess(new BinaryRawValueDTOConvert());
+            });
         }
 
 
         @Override
         public FlinkCol varcharType(DataType type) {
-            return new FlinkCol(meta //
+            return createFlinkCol(() -> new FlinkCol(meta //
                     , type
                     , new AtomicDataType(new VarCharType(nullable, type.getColumnSize()))
                     //, DataTypes.VARCHAR(type.columnSize)
@@ -323,7 +349,7 @@ public abstract class BasicFlinkDataMapper<IMPLDATA extends DATA, DATA> implemen
                     , new FlinkCDCPipelineEventProcess(
                     org.apache.flink.cdc.common.types.DataTypes.VARCHAR(type.getColumnSize())
                     , STRING_FUNC_PROCESS.getRight())
-                    , new RowFieldGetterFactory.StringGetter(meta.getName(), colIndex));
+                    , new RowFieldGetterFactory.StringGetter(meta.getName(), colIndex)));
         }
 
 

@@ -19,34 +19,23 @@
 package com.qlangtech.tis.plugin.datax.transformer.impl;
 
 import com.alibaba.datax.common.element.ColumnAwareRecord;
-import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.TISExtension;
-import com.qlangtech.tis.manage.common.OptionWithEndType;
 import com.qlangtech.tis.plugin.annotation.FormField;
-import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
-import com.qlangtech.tis.plugin.datax.SelectedTab;
-import com.qlangtech.tis.plugin.datax.ThreadCacheTableCols;
-import com.qlangtech.tis.plugin.datax.transformer.OutputParameter;
 import com.qlangtech.tis.plugin.datax.transformer.UDFDefinition;
 import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.datax.transformer.impl.valtransform.AbstractValTransform;
 import com.qlangtech.tis.plugin.datax.transformer.impl.valtransform.NoneValTransform;
 import com.qlangtech.tis.plugin.datax.transformer.jdbcprop.TargetColType;
-import com.qlangtech.tis.plugin.ds.CMeta;
-import com.qlangtech.tis.plugin.ds.ContextParamConfig;
-import org.apache.commons.collections.MapUtils;
 
-import java.util.Collections;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
 
 /**
- * 用于使用虚拟列
+ * 用于使用虚拟列：将 {@code from} 列值拷贝到 {@code to} 虚拟列，
+ * 拷贝过程中可选经 {@code valTransform} 做值转化（如日期格式化）。
  */
-public class CopyValUDF extends AbstractFromColumnUDFDefinition {
+@SuppressWarnings("all")
+public final class CopyValUDF extends AbstractToColumnUDFDefinition {
 
     private static final String KEY_VAL_TRANSFORM = "valTransform";
 
@@ -68,60 +57,27 @@ public class CopyValUDF extends AbstractFromColumnUDFDefinition {
         return this;
     }
 
-    @FormField(ordinal = 10, type = FormFieldType.MULTI_SELECTABLE, validate = {Validator.require})
-    public TargetColType to;
-
-
-    public static List<TargetColType> getCols() {
-        return Lists.newArrayList();
-    }
-
-    private TargetColType getTO() {
-        return Objects.requireNonNull(this.to, "property to can not be null");
-    }
-
-    @Override
-    public List<OutputParameter> outParameters() {
-        return Collections.singletonList(TargetColType.create(this.getTO()));
-    }
-
-    public static List<OptionWithEndType> fromColsCandidate() {
-        List<CMeta> colsCandidate = SelectedTab.getSelectedCols();
-        ThreadCacheTableCols threadCacheTabCols = SelectedTab.getContextTableColsStream();
-//        IDataxReader reader //
-//                = Objects.requireNonNull(threadCacheTabCols.plugin, "threadCacheTabCols.plugin can not be null");
-        Map<String, ContextParamConfig> dbContextParams = threadCacheTabCols.getDBContextParams();
-        if (MapUtils.isNotEmpty(dbContextParams)) {
-            colsCandidate = Lists.newArrayList(colsCandidate);
-            for (Map.Entry<String, ContextParamConfig> entry : dbContextParams.entrySet()) {
-                colsCandidate.add(CMeta.create(Optional.empty(), entry.getKey(), entry.getValue().getDataType()));
-            }
-        }
-        return OptionWithEndType.convert(colsCandidate);//.stream().;
-    }
-
     @Override
     public void evaluate(ColumnAwareRecord record) {
-
+        final TargetColType to = this.getTO();
         Object fromVal = record.getColumn(this.from);
         if (this.valTransform == null || this.valTransform.isNoop() || fromVal == null) {
             // 无值转化（none / 未设置，或 from 值为空）→ 无改动原值拷贝
-            record.setColumn(this.getTO().getName(), fromVal);
+            record.setColumn(to.getName(), fromVal);
             return;
         }
         final String transformed = this.valTransform.transformToString(fromVal);
         if (transformed == null) {
             // 空值列（如 NULL Column）→ 与原值拷贝同路径透传，避免 setString 写 null
-            record.setColumn(this.getTO().getName(), fromVal);
+            record.setColumn(to.getName(), fromVal);
             return;
         }
-        record.setString(this.getTO().getName(), transformed);
+        record.setString(to.getName(), transformed);
     }
 
     @Override
     public List<UDFDesc> getLiteria() {
         List<UDFDesc> literia = super.getLiteria();
-        literia.add(new UDFDesc(KEY_TO, this.getTO().getLiteria()));
         if (this.valTransform != null && !this.valTransform.isNoop()) {
             literia.add(new UDFDesc(KEY_VAL_TRANSFORM, this.valTransform.getLiteria()));
         }

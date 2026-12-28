@@ -1,12 +1,4 @@
 {
-  "to": {
-    "elementCreator": "com.qlangtech.tis.plugin.datax.transformer.jdbcprop.JdbcPropertyElementCreatorFactory",
-    "enum": "com.qlangtech.tis.plugin.datax.transformer.impl.CopyValUDF.getCols():uncache_true",
-    "viewtype": "tuplelist"
-  },
-  "from": {
-    "enum": "com.qlangtech.tis.plugin.datax.transformer.impl.CopyValUDF.fromColsCandidate():uncache_true"
-  },
   "valTransform": {
     "label": "值转化",
     "dftVal": "none",

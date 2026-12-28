@@ -24,6 +24,7 @@ import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
+import com.qlangtech.tis.plugin.datax.transformer.UDFDefinition;
 import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.runtime.module.misc.IFieldErrorHandler;
 import org.apache.commons.lang.StringUtils;
@@ -34,7 +35,7 @@ import java.util.List;
  * @author: 百岁（baisui@qlangtech.com）
  * @create: 2024-06-20 11:27
  **/
-public class SubStrUDF extends CopyValUDF {
+public class SubStrUDF extends AbstractToColumnUDFDefinition {
 
     @FormField(ordinal = 2, type = FormFieldType.INT_NUMBER, validate = {Validator.require})
     public Integer start;
@@ -59,7 +60,7 @@ public class SubStrUDF extends CopyValUDF {
     }
 
     @TISExtension
-    public static class DefaultSubStrDescriptor extends CopyValUDF.DefaultDescriptor {
+    public static class DefaultSubStrDescriptor extends UDFDefinition.BasicUDFDesc {
         public DefaultSubStrDescriptor() {
             super();
         }

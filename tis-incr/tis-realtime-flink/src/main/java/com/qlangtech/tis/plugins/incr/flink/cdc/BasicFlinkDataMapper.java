@@ -253,7 +253,12 @@ public abstract class BasicFlinkDataMapper<IMPLDATA extends DATA, DATA> implemen
         public FlinkCol decimalType(DataType type) {
             int[] normalize = DataTypeMeta.normalizeDecimalPrecisionAndScale(type);
             int precision = normalize[0];// type.getColumnSize();
-            Integer scale = normalize[1];// type.getDecimalDigits();
+            Integer rawScale = normalize[1];// type.getDecimalDigits();
+            // JDBC 元数据 decimalDigits=-1 表示"无小数位语义"（整型族/未知），对 Flink
+            // DecimalType 非法（要求 0 <= scale <= precision）。无符号整型族经 bigInt
+            // 的 unsigned 分支路由到此，如 medium_un_c 存量元数据 BIGINT(8,-1) unsigned
+            // （20261227231806 部署崩溃实证），归一为 0 与目标端 decimal(p,0) 约定对齐。
+            final int scale = (rawScale == null || rawScale < 0) ? 0 : rawScale;
             return createFlinkCol(() -> new FlinkCol(meta, type, //DataTypes.DECIMAL(precision, scale)
                     new AtomicDataType(new DecimalType(nullable, precision, scale))
                     , new DecimalConvert(precision, scale)

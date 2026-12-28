@@ -70,4 +70,34 @@ public class TestAbstractRowDataMapper {
                 col.flinkCDCPipelineEventProcess.getDataType();
         assertEquals(255, cdcType.getLength());
     }
+
+    /**
+     * <pre>
+     * MEDIUMINT UNSIGNED 在 JDBC 元数据中上报为无符号整型，TIS 侧升格为 BIGINT(8) 但
+     * decimalDigits 透传 -1；bigInt 的 unsigned 分支将其路由到 decimal 通道时，
+     * scale=-1 对 Flink DecimalType 非法（要求 0 <= scale <= precision），部署 uber jar 时崩溃：
+     * ValidationException: Decimal scale must be between 0 and the precision 8 (both inclusive).
+     * （20261227231806 mysql_mysql_e2e_fulltype medium_un_c 实证）须归一为 decimal(8,0)
+     * </pre>
+     */
+    @Test
+    public void testUnsignedBigIntWithoutScaleNormalizeToDecimalScaleZero() {
+        DataType mediumUnType = DataType.create(JDBCTypes.BIGINT.getType(), "MEDIUMINT UNSIGNED", 8);
+        mediumUnType.setDecimalDigits(-1);
+        IColMetaGetter mediumUnCol = IColMetaGetter.create("medium_un_c", mediumUnType);
+        BasicFlinkDataMapper.DefaultTypeVisitor visitor
+                = new BasicFlinkDataMapper.DefaultTypeVisitor(mediumUnCol, 6);
+        // 不带 scale 兜底时此调用即抛 ValidationException
+        FlinkCol col = visitor.bigInt(mediumUnType);
+
+        org.apache.flink.table.types.logical.DecimalType flinkType =
+                (org.apache.flink.table.types.logical.DecimalType) col.type.getLogicalType();
+        assertEquals(8, flinkType.getPrecision());
+        assertEquals(0, flinkType.getScale());
+
+        org.apache.flink.cdc.common.types.DecimalType cdcType = (org.apache.flink.cdc.common.types.DecimalType)
+                col.flinkCDCPipelineEventProcess.getDataType();
+        assertEquals(8, cdcType.getPrecision());
+        assertEquals(0, cdcType.getScale());
+    }
 }

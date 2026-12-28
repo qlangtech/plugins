@@ -288,6 +288,14 @@ public class FlinkCDCMysqlSourceFunction implements IMQListener<List<ReaderSourc
             debeziumProperties.setProperty(
                     MySqlConnectorConfig.INCONSISTENT_SCHEMA_HANDLING_MODE.name()
                     , CommonConnectorConfig.EventProcessingFailureHandlingMode.WARN.getValue());
+            // BIGINT UNSIGNED 列（如 full_types.big_un_c）必须以 BigDecimal 下发：Debezium 该项
+            // 默认 'long'（MySqlConnectorConfig 字段描述原文），在源头读 binlog 时即按 Long 表示，
+            // 超出 signed long 的值（18446744073709551615）直接回绕成 -1，下游 decimal(20,0) 通道
+            // 拿到的已是脏值（20261228-094832 e2e 实证，8/8 行 big_un_c=-1）。'precise' 模式仅
+            // 影响 BIGINT UNSIGNED 列的 schema/值表示，其它类型不受扰。
+            debeziumProperties.setProperty(
+                    MySqlConnectorConfig.BIGINT_UNSIGNED_HANDLING_MODE.name()
+                    , MySqlConnectorConfig.BigIntUnsignedHandlingMode.PRECISE.getValue());
 
             String[] databases = dbs.getDataBases();
             Optional<ZoneId> timeZone = dsFactory.getTimeZone();

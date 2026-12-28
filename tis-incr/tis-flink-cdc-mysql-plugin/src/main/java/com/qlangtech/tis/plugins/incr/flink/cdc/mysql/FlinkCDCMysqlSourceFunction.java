@@ -168,7 +168,22 @@ public class FlinkCDCMysqlSourceFunction implements IMQListener<List<ReaderSourc
              * 测试中发现full_types表中的部分binlog接收到的值是Struct"Struct{wkb=[B@644ced88}" 需要继续拆包才能在下游中使用
              */
             if (o instanceof Struct) {
-                return java.nio.ByteBuffer.wrap((byte[]) ((Struct) o).get("wkb"));
+                Struct val = (Struct) o;
+                byte[] wkb = (byte[]) val.get("wkb");
+                // MySQL 几何列内部存储 = 4 字节 SRID 头 + WKB（MySQL 8.0 内部格式，SRID 小端序；
+                // 本 e2e 用例全部未指定参考系统 → SRID=0，字节形态 00000000）。Debezium 的
+                // Geometry struct 只携带 wkb（本版本连 srid 字段都不下发，dump 见上），DataX
+                // 全量同步写库的是带 SRID 头的内部格式——CDC 路径若只写裸 WKB，两端字节形态
+                // 不一致（20261228-000451 实证：源=0000000001...，目标=01...，整表 hex 比对
+                // 将 8 个空间列全部误报差异）。SRID 取 struct 的 srid 字段（新版 Debezium 可能下发），
+                // 缺省 0；SRID≠0 场景需再对服务端内部格式的字节序做实测校准。
+                Object sridObj = val.get("srid");
+                int srid = (sridObj instanceof Number) ? ((Number) sridObj).intValue() : 0;
+                java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(4 + wkb.length);
+                buf.order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                buf.putInt(srid);
+                buf.put(wkb);
+                return (java.nio.ByteBuffer) buf.flip();
             }
             return super.apply(o);
         }

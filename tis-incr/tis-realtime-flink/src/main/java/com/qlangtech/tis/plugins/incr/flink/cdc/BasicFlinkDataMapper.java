@@ -230,6 +230,14 @@ public abstract class BasicFlinkDataMapper<IMPLDATA extends DATA, DATA> implemen
 
         @Override
         public FlinkCol bigInt(DataType type) {
+            // BIGINT UNSIGNED：无符号 64 位可超出 signed long 表达域（如 18446744073709551615），
+            // 走 LongConvert.longValue() 会回绕成 -1（20261228-000451 big_un_c 实证——Debezium
+            // 下发的原始值是完整 BigDecimal，截断发生在这里）。对齐目标端自动建表映射
+            // （bigint unsigned → decimal(20,0)），无符号 bigint 统一走 decimal 通道：
+            // 全精度 BigDecimal → DecimalData → sink setBigDecimal 入库。
+            if (type.isUnsigned()) {
+                return decimalType(type);
+            }
             return createFlinkCol(() -> new FlinkCol(meta
                     , type
                     , new AtomicDataType(new BigIntType(nullable))

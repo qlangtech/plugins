@@ -100,4 +100,38 @@ public class TestAbstractRowDataMapper {
         assertEquals(8, cdcType.getPrecision());
         assertEquals(0, cdcType.getScale());
     }
+
+    /**
+     * <pre>
+     * BIGINT UNSIGNED 列经 precise 模式后 RowData 位置为 DecimalData（全精度 BigDecimal），
+     * BigIntGetter 的 DecimalData 分支不得用 longValue() 收敛——18446744073709551615
+     * 会回绕成 -1（20261228-120104 e2e PROBE-G2 实证：目标端 decimal(20,0) 列 8/8 行=-1）。
+     * 修复 = 返回 BigDecimal 由 sink setBigDecimal 绑定；普通 BIGINT 列（Long 值）走原 Number 分支恒等。
+     * </pre>
+     */
+    @Test
+    public void testBigIntGetterKeepFullPrecisionForDecimalData() {
+        org.apache.flink.table.data.GenericRowData row
+                = new org.apache.flink.table.data.GenericRowData(1);
+        java.math.BigDecimal fullVal = new java.math.BigDecimal("18446744073709551615");
+        row.setField(0, org.apache.flink.table.data.DecimalData.fromBigDecimal(fullVal, 20, 0));
+
+        com.qlangtech.plugins.incr.flink.cdc.RowFieldGetterFactory.BigIntGetter getter
+                = new com.qlangtech.plugins.incr.flink.cdc.RowFieldGetterFactory.BigIntGetter("big_un_c", 0);
+        Object out = getter.getObject(row);
+
+        assertEquals(java.math.BigDecimal.class, out.getClass());
+        assertEquals(fullVal, out);
+    }
+
+    @Test
+    public void testBigIntGetterLongValPassThrough() {
+        org.apache.flink.table.data.GenericRowData row
+                = new org.apache.flink.table.data.GenericRowData(1);
+        row.setField(0, 9223372036854775807L);
+
+        com.qlangtech.plugins.incr.flink.cdc.RowFieldGetterFactory.BigIntGetter getter
+                = new com.qlangtech.plugins.incr.flink.cdc.RowFieldGetterFactory.BigIntGetter("big_c", 0);
+        assertEquals(9223372036854775807L, getter.getObject(row));
+    }
 }

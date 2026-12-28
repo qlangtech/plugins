@@ -191,7 +191,11 @@ public class RowFieldGetterFactory {
         public Object getObject(GenericRowData rowData) {
             Object val = rowData.getField(colIndex);
             if (val instanceof DecimalData) {
-                return ((DecimalData) val).toBigDecimal().longValue();
+                // BIGINT UNSIGNED 列经 precise 模式（bigint.unsigned.handling.mode=precise）时
+                // RowData 该位置为 DecimalData（全精度 BigDecimal），此处不得用 longValue() 收敛——
+                // 18446744073709551615 会回绕成 -1（20261228-120104 e2e PROBE-G2 实证，
+                // 目标端 decimal(20,0) 列 8/8 行=-1）。返回 BigDecimal 由 sink setBigDecimal 绑定。
+                return ((DecimalData) val).toBigDecimal();
             }
             return ((Number) val).longValue();
         }

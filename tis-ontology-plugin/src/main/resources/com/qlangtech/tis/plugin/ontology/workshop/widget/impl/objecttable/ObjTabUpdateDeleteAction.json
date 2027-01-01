@@ -1,0 +1,22 @@
+{
+  "role": {
+    "label": "行角色",
+    "help": "update / delete 的动作以菜单项出现在选中行末列的操作下拉里，角色在勾选添加时已确定。同一角色至多配一行。",
+    "dftVal": "update"
+  },
+  "actionId": {
+    "label": "本体动作",
+    "help": "要执行的动作（当前本体域中已定义的 Action）",
+    "placeholder": "请选择本体动作"
+  },
+  "selectedObjectsVar": {
+    "label": "入参对象来源",
+    "help": "该变量中的对象 rid 列表会作为动作入参。须与 Widget 的 activeObjectVar 绑定同一变量：行点击会把选中行写入该变量，执行时以变量当前值作为动作入参（objectRids）。",
+    "placeholder": "请选择对象集变量"
+  },
+  "confirmBeforeExecute": {
+    "label": "执行前二次确认",
+    "help": "开启后点击菜单项先弹确认框（删除动作建议开启）",
+    "dftVal": false
+  }
+}

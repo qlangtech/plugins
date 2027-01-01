@@ -22,6 +22,7 @@ import com.qlangtech.tis.plugin.ontology.workshop.widget.NoPagenator;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.Pagenator;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.WidgetColumnConfig;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.WorkshopWidget;
+import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.objecttable.ObjTabRowAction;
 import com.qlangtech.tis.plugin.workshop.widget.IWorkshopWidget;
 import com.qlangtech.tis.runtime.module.misc.IControlMsgHandler;
 import com.qlangtech.tis.util.IPluginContext;
@@ -95,7 +96,7 @@ public class ObjectTableWidget extends WorkshopWidget implements IWidgetColumnHo
     /**
      * 对象集输入变量（options 动态供给）
      */
-    @FormField(type = FormFieldType.SELECTABLE,ordinal = 20,validate = {Validator.require})
+    @FormField(type = FormFieldType.SELECTABLE, ordinal = 20, validate = {Validator.require})
     public String objectSetVar;
 
     public ObjectSetVariable getObjectSetVariable() {
@@ -105,8 +106,17 @@ public class ObjectTableWidget extends WorkshopWidget implements IWidgetColumnHo
     /**
      * 列定义列表（由 SubForm 子表单结构化管理）
      */
-    @FormField(type = FormFieldType.MULTI_DESCRIBLE_PLUGIN,desClazz = WidgetColumnConfig.class,ordinal = 21,validate = {Validator.require})
+    @FormField(type = FormFieldType.MULTI_DESCRIBLE_PLUGIN, desClazz = WidgetColumnConfig.class, ordinal = 21, validate = {Validator.require})
     public List<WidgetColumnConfig> columns;
+
+    /**
+     * 行级 CUD 动作列表（type-13，元素 {@link ObjTabRowAction}）：一行 = 「角色 + 本体动作」，
+     * role 兼作行 identity（查重保证每个角色至多一行）。role=create 的行渲染成标题栏「新建」
+     * 按钮；update / delete 的行渲染成选中行末列的操作下拉。列表可为空 —— 不配 CUD 是
+     * object-table 的常态，加 {@code Validator.require} 会拦住所有存量表格的表单保存。
+     */
+    @FormField(type = FormFieldType.MULTI_DESCRIBLE_PLUGIN, desClazz = ObjTabRowAction.class, ordinal = 22, validate = {})
+    public List<ObjTabRowAction> itemManipulates;
 
     /**
      * 分页策略。多态（不指定 {@code type} → TIS 自动识别为嵌套子表单）：
@@ -118,19 +128,19 @@ public class ObjectTableWidget extends WorkshopWidget implements IWidgetColumnHo
      * <p>换了字段名（原 {@code pageSize: Integer}）而不是在旧字段旁挂一个开关：见 {@link Pagenator}
      * 的 javadoc —— 开关 + 载荷两个字段能拼出自相矛盾的状态。
      */
-    @FormField(ordinal = 22,validate = {Validator.require})
+    @FormField(ordinal = 23, validate = {Validator.require})
     public Pagenator pagenator;
 
     /**
      * 当前行写回：点击某行后把该行对象写入此变量，供下游组件消费
      */
-    @FormField(type = FormFieldType.SELECTABLE,ordinal = 23)
+    @FormField(type = FormFieldType.SELECTABLE, ordinal = 24)
     public String activeObjectVar;
 
     /**
      * 多选集合写回：勾选集合变化后把选中行数组写入此变量，供下游组件消费
      */
-    @FormField(type = FormFieldType.SELECTABLE,ordinal = 24)
+    @FormField(type = FormFieldType.SELECTABLE, ordinal = 25)
     public String selectedObjectsVar;
 
     @Override
@@ -225,7 +235,7 @@ public class ObjectTableWidget extends WorkshopWidget implements IWidgetColumnHo
                     applyRuntimeFilters(paramGetter, objSetVar, criteria);
 
                     // 分页策略：off 只取第一页、且不必查总数（前端没有分页条，总数无处可显）。
-                    Pagenator pagenator = widget.pagenator!= null?widget.pagenator: new NoPagenator();
+                    Pagenator pagenator = widget.pagenator != null ? widget.pagenator : new NoPagenator();
                     final int pageSize = pagenator.resolvePageSize();
                     long totalCount = NO_TOTAL_COUNT;
                     int requestedPage = 1;
@@ -274,7 +284,7 @@ public class ObjectTableWidget extends WorkshopWidget implements IWidgetColumnHo
         // 静默跳过，都是不报错的静默失效）。故声明为 public **不要**收回 private / 包内可见，
         // 测试也直接按本类寻址。
         public static void applyRuntimeFilters(IControlMsgHandler paramGetter, ObjectSetVariable objSetVar,
-                                                ObjectTypeBinding.DataSourceQueryCriteria criteria) {
+                                               ObjectTypeBinding.DataSourceQueryCriteria criteria) {
             String filtersJson = paramGetter.getString(KEY_FILTERS);
             if (StringUtils.isBlank(filtersJson)) {
                 return;

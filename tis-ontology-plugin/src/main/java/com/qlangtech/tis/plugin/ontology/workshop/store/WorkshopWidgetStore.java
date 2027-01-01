@@ -7,6 +7,7 @@ import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.metric.SecondaryMe
 import com.qlangtech.tis.plugin.ontology.workshop.widget.WorkshopWidget;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.ChartPieWidget;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.GanttChartWidget;
+import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.ObjectTableWidget;
 import com.qlangtech.tis.plugin.ontology.workshop.widget.impl.PivotTableWidget;
 
 import java.io.File;
@@ -75,6 +76,13 @@ public class WorkshopWidgetStore extends AbstractWorkshopEntityStore<WorkshopWid
         XmlFile.DEFAULT_XSTREAM.omitField(MetricConfig.class, "numericFormatting");
         XmlFile.DEFAULT_XSTREAM.omitField(SecondaryMetricConfig.class, "valueVariable");
         XmlFile.DEFAULT_XSTREAM.omitField(SecondaryMetricConfig.class, "numericFormatting");
+
+        // 存量 XML 兼容：ObjectTableWidget 的 itemManipulate（嵌套 ObjTabRowItemManipulate
+        // 单元素）已由 itemManipulates（type-13 列表，元素 ObjTabRowAction）取代（2027-01）。
+        // 已落盘 widget 文件里仍有 <itemManipulate> 元素，不 omit 读取时 UnknownFieldException、
+        // 整个 module 加载直接失败（口径同上）。omitField 让旧元素静默丢弃、也不再回写；
+        // 旧嵌套配置无法无损迁移（列表行需要 role identity），涉及存量表格需重新配置行级动作。
+        XmlFile.DEFAULT_XSTREAM.omitField(ObjectTableWidget.class, "itemManipulate");
 
         // 同名字段换类型：旧 <valueType> 枚举串撞上新的多态字段，抽象类型无 class 属性无法
         // 构造（探针实证抛 InstantiationException）。LegacyEnumShapeConverter 按旧枚举串还原

@@ -504,8 +504,8 @@ public class WidgetOptionHelper {
      * 上下文（{@link #getCurrentOntologyDomainId()}），不需要 module 名。
      *
      * <p>选项的 {@code value} 用 {@code action.getName()} 而非其它标识：与变量/页面一致，
-     * 模块内引用一律用<b>名字</b>。{@code label} 用 {@code getDisplayName()}，
-     * 为空时回落到 {@code getName()}。
+     * 模块内引用一律用<b>名字</b>。{@code label} 与 {@code value} 同为 {@code getName()}
+     * （Action 已无独立 displayName 字段，name 即标签）。
      *
      * <p>取不到上下文或加载失败一律返回空列表，不抛异常 —— 渲染期抛异常会让整张表单打不开，
      * 与 {@link #getObjectPropertyOptions(String, OntologyPluginMeta)} 的兜底口径一致。
@@ -519,8 +519,13 @@ public class WidgetOptionHelper {
             List<IdentityName> options = new ArrayList<>();
             for (OntologyAction action : Ontology.loadAllActions(domain)) {
                 String name = action.getName();
-                String label = StringUtils.isEmpty(action.getDisplayName()) ? name : action.getDisplayName();
-                options.add(new Option(label, name));
+                String description = null;
+                if (action instanceof DefaultOntologyAction a) {
+                    description = a.getActionTypes().stream()
+                            .map((t) -> t.getRule().getRuleType().getDisplayName()).collect(Collectors.joining(","));
+                }
+                options.add(new OptionWithEndType(name, name, Ontology.OntologyEnum.Action.endType)
+                        .setDescription(description));
             }
             return options;
         } catch (Exception e) {

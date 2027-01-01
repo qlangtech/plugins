@@ -12,8 +12,12 @@
     "label": "列(s)",
     "help": "配置表格列定义：每行设置属性名(prop)、显示标签(label)、列宽(width)等。点击下方 [+添加] 新增列。"
   },
+  "itemManipulates": {
+    "label": "行操作",
+    "help": "配置表格的 CUD 行操作：逐行配置「角色 + 本体动作」——create 的动作显示为标题栏「新建」按钮，update / delete 以菜单项出现在选中行末列的操作下拉里。update / delete 动作的 selectedObjectsVar 须与 activeObjectVar 绑定同一变量。"
+  },
   "activeObjectVar": {
-    "help": "当前行写回：点击某行后把该行对象写入此变量，供下游组件消费",
+    "help": "当前行写回：点击某行后把该行对象写入此变量，供下游组件消费。配置了行操作的「更新/删除」动作时，动作的 selectedObjectsVar 应绑定本字段同一变量",
     "placeholder": "请选择接收当前行的变量"
   },
   "selectedObjectsVar": {

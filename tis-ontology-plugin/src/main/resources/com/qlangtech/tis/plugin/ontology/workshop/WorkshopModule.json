@@ -27,5 +27,14 @@
     "label": "路由配置",
     "help": "配置模块的 URL 路由规则",
     "dftVal": "off"
+  },
+  "showInHomePage": {
+    "label": "首页展示入口",
+    "help": "开启后本 Workshop 模块的进入链接会显示在系统首页的 Workshop 入口列表中",
+    "dftVal": true
+  },
+  "pageMargin": {
+    "label": "页面左右边距(px)",
+    "help": "发布后的 Workshop 页面与浏览器左右两侧的留白距离（同时作用于左右两侧），仅运行态生效；编辑器的编辑、预览模式下不生效。留空或 0 表示占满可用宽度"
   }
 }

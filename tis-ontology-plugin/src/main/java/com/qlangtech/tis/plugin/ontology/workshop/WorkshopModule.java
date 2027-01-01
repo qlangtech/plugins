@@ -18,6 +18,7 @@ import com.qlangtech.tis.manage.common.IAjaxResult;
 import com.qlangtech.tis.plugin.IPluginStore;
 import com.qlangtech.tis.plugin.IdentityDesc;
 import com.qlangtech.tis.plugin.IdentityName;
+import com.qlangtech.tis.plugin.IHomePageEntryContributor;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
@@ -108,7 +109,8 @@ import static com.qlangtech.tis.plugin.ontology.OntologyDomain.getOntologyDomain
  */
 @SuppressWarnings("all")
 public class WorkshopModule extends OntologyDomainManipulate implements IManipulateStatus //
-        , IdentityDesc<JSONObject>, IPluginStore.BeforePluginSaved, IPluginStore.AfterPluginSaved {
+        , IdentityDesc<JSONObject>, IHomePageEntryContributor //
+        , IPluginStore.BeforePluginSaved, IPluginStore.AfterPluginSaved {
 
     private static final Logger logger = LoggerFactory.getLogger(WorkshopModule.class);
 
@@ -209,6 +211,40 @@ public class WorkshopModule extends OntologyDomainManipulate implements IManipul
      */
     @FormField(ordinal = 5)
     public ModuleRoutingConfig routingConfig;
+
+    /**
+     * 是否在系统首页的 Workshop 入口列表（前端 {@code root-welcome-component} 的 nz-list）中
+     * 展示本模块的进入链接。入口项随 {@code get_user_info} 的 bizresult（键
+     * {@code homePageEntries}）合并下发，前端首页不再单独发请求，见
+     * {@link #toHomePageEntry(String)}。
+     *
+     * <p>存量模块 XML 里没有该元素（XStream 反序列化为 null），一律按「展示」处理，
+     * 见 {@link #isShowInHomePage()}。
+     */
+    @FormField(ordinal = 6, type = FormFieldType.ENUM)
+    public Boolean showInHomePage = Boolean.TRUE;
+
+    /**
+     * 页面左右边距（px）：发布后的 Workshop 看板渲染时给整个模块容器施加的
+     * {@code margin-left} / {@code margin-right}（一个属性同时控制两侧）。
+     *
+     * <p><b>只在运行态生效</b>：编辑器的编辑 / 预览两种模式由 EditorShellComponent
+     * 自己的画布渲染（不复用 module-container），画布始终占满可用宽度、不施加该边距 ——
+     * 否则拖拽定位与对齐参考都会被边距挤偏。前端 module-container 只在取值
+     * {@code > 0} 时才落到内联样式上。
+     *
+     * <p>存量 XML 没有该元素时反序列化为 {@code null}（XStream 不走字段初始化），
+     * 前端把 {@code null} / {@code <= 0} 一律视为「不设置边距」。
+     */
+    @FormField(ordinal = 7, type = FormFieldType.INT_NUMBER, validate = {Validator.integer})
+    public Integer pageMargin;
+
+    /**
+     * {@link #showInHomePage} 的 null 兜底读：旧 XML 无该字段时为 null，按默认「展示」处理。
+     */
+    public boolean isShowInHomePage() {
+        return !Boolean.FALSE.equals(this.showInHomePage);
+    }
     // 聚合子实体（使用强类型 List）
     //
     // 这三个集合与 header 都是 transient、且 @FormField 被注释掉：子实体不走模块表单，
@@ -712,6 +748,33 @@ public class WorkshopModule extends OntologyDomainManipulate implements IManipul
         return List.of(
                 new PayloadLink("打开页面", "/ontology/" + this.ontologyDomain + "/workshop/" + this.name)
                 , new PayloadLink("Workshop编辑", "/ontology/" + this.ontologyDomain + "/workshop/" + this.name + "/edit"));
+    }
+
+    /**
+     * 首页入口项（{@link IHomePageEntryContributor}）。开关关闭或 name 缺失时返回 null 不展示。
+     *
+     * <p>URL 与 {@link #manipulateManagerPath} 的「打开页面」同构；模块已有页面时追加首页段
+     * （{@code pages[0]} 即默认页，见 {@link #loadAllPage()} 的排序约定）把落地页钉死，
+     * 无页面时回落裸 URL —— 前端裸 URL 直接渲染默认页。
+     */
+    @Override
+    public IHomePageEntryContributor.Entry toHomePageEntry(String ontologyDomain) {
+        if (!this.isShowInHomePage() || StringUtils.isEmpty(this.name)) {
+            return null;
+        }
+        // 入口 URL 要带首页 pageId，它来自独立存储 —— 实例还没回填过子实体时在这里补齐。
+        // 以「pages 尚无数据」为判据：已回填的实例不重复扫盘（它自己的失效由写侧 generation
+        // 负责）；pages 本来就为空的模块至多多扫一次。非运行时上下文（TIS.get() 为 null，
+        // 插件元数据扫描 / 单测）不做 I/O，直接用字段现值 —— 与 readResolve 同一判据。
+        if (TIS.get() != null && (this.pages == null || this.pages.isEmpty())) {
+            this.ensureWorkshopData(ontologyDomain, this.name);
+        }
+        List<WorkshopPage> pages = loadAllPage();
+        String url = "/ontology/" + ontologyDomain + "/workshop/" + this.name;
+        if (!pages.isEmpty()) {
+            url = url + "/page/" + pages.get(0).identityValue();
+        }
+        return new IHomePageEntryContributor.Entry(this.name, ontologyDomain, this.description, url);
     }
 
     @Override
@@ -2585,6 +2648,10 @@ public class WorkshopModule extends OntologyDomainManipulate implements IManipul
             json.put("description", module.description);
             // json.put("ontologyDomainId", module.ontologyDomainId);
             json.put("stateSavingEnabled", module.stateSavingEnabled);
+            json.put("showInHomePage", module.isShowInHomePage());
+            // 页面左右边距（px）：module-container 只在 > 0 时渲染 margin-left/right。
+            // 手写 JSON 不走 DescribableJSON，漏写不会报错、只会让前端永远拿不到该值。
+            json.put("pageMargin", module.pageMargin);
             json.put("createdBy", module.getCreatedBy());
             json.put("createdAt", module.getCreatedAt() != null ? module.getCreatedAt().toString() : null);
             json.put("updatedBy", module.getUpdatedBy());

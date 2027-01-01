@@ -327,7 +327,7 @@ public class ActionInstanceBuilder {
                 你是 TIS Workshop 配置生成专家。为下述 Action 生成规则配置（JSON）。
 
                 # 目标
-                - actionName: %s（displayName: %s）
+                - actionName: %s
                 - 目标对象类型: %s，其属性清单（映射行 target 只能从中选）: %s
                 - 规则类型: %s
 
@@ -345,7 +345,7 @@ public class ActionInstanceBuilder {
                     "objectTypeReference": "%s",
                     "objectRule": {"$id": "%s", "propertyMappings": [ ... ] } } }
                 - vals 内字段名与取值严格遵守 response_format 的 JSON Schema
-                """.formatted(spec.actionName(), spec.displayName(),
+                """.formatted(spec.actionName(),
                 spec.objectTypeReference(), otPropNames, spec.ruleType(),
                 CURRENT_TIME_SOURCE_IMPL, LITERAL_SOURCE_IMPL, FROM_PARAM_SOURCE_IMPL, paramIds,
                 OBJECT_ACTION_TYPE_IMPL, spec.actionName(), spec.objectTypeReference(),
@@ -359,8 +359,7 @@ public class ActionInstanceBuilder {
     private DefaultOntologyAction assemble(ActionSpec spec, ObjectActionType rule) {
         ActionMetadata metadata = new ActionMetadata();
         metadata.name = spec.actionName();
-        metadata.displayName = spec.displayName();
-        metadata.description = spec.displayName() + "（AI 生成）";
+        metadata.description = spec.actionName() + "（AI 生成）";
 
         ActionRuleSetter ruleSetter = new ActionRuleSetter();
         // 必须是真正的 ArrayList（XStream 反射序列化对 Arrays.asList 会炸，见

@@ -139,15 +139,11 @@ public class SelectionJsonParser {
                 continue;
             }
             String actionName = StringUtils.trimToEmpty(action.getString("actionName"));
-            String displayName = StringUtils.trimToEmpty(action.getString("displayName"));
             String otRef = StringUtils.trimToEmpty(action.getString("objectTypeReference"));
             String ruleTypeToken = StringUtils.trimToEmpty(action.getString("ruleType"));
 
             if (!actionName.matches(ACTION_NAME_PATTERN)) {
                 problems.add("actions[" + i + "].actionName 不符合 snake_case 规范（小写字母开头）: [" + actionName + "]");
-            }
-            if (StringUtils.isBlank(displayName)) {
-                problems.add("actions[" + i + "].displayName 不能为空");
             }
             if (!reusedOTs.contains(otRef)) {
                 problems.add("actions[" + i + "].objectTypeReference 不在本批复用对象类型清单内: [" + otRef + "]");
@@ -162,7 +158,7 @@ public class SelectionJsonParser {
                 continue;
             }
 
-            specs.add(new ActionSpec(actionName, displayName, otRef, ruleType));
+            specs.add(new ActionSpec(actionName, otRef, ruleType));
         }
         return specs;
     }

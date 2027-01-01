@@ -28,7 +28,6 @@ import java.util.Objects;
  * 到 step-16.5 才映射为具体规则实现（如 CREATE → CreateObjectRule）。
  *
  * @param actionName          Action identity，小写字母开头的 snake_case
- * @param displayName         中文显示名
  * @param objectTypeReference 目标对象类型 identity（必须在本批复用 OT 清单内）
  * @param ruleType            规则意图（CREATE / MODIFY / DELETE）
  * @author 百岁 (baisui@qlangtech.com)
@@ -36,14 +35,12 @@ import java.util.Objects;
  */
 public record ActionSpec(
         String actionName,
-        String displayName,
         String objectTypeReference,
         RuleType ruleType
 ) {
 
     public ActionSpec {
         actionName = Objects.requireNonNull(actionName, "actionName can not be null");
-        displayName = Objects.requireNonNull(displayName, "displayName can not be null");
         objectTypeReference = Objects.requireNonNull(objectTypeReference, "objectTypeReference can not be null");
         ruleType = Objects.requireNonNull(ruleType, "ruleType can not be null");
     }

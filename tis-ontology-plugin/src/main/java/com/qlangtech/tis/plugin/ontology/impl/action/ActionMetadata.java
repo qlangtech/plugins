@@ -35,7 +35,7 @@ import java.util.Optional;
 /**
  * Action Type Step 1: 元数据配置
  *
- * 定义 Action 的基本信息：名称、显示名、描述、目标对象类型
+ * 定义 Action 的基本信息：名称、描述、目标对象类型
  *
  * @author 百岁 (baisui@qlangtech.com)
  * @date 2026/9/6
@@ -50,10 +50,7 @@ public class ActionMetadata extends OneStepOfMultiSteps implements IdentityName 
         return this.name;
     }
 
-    @FormField(ordinal = 1, validate = {Validator.require})
-    public String displayName;
-
-    @FormField(ordinal = 2, type = FormFieldType.TEXTAREA, validate = {Validator.require})
+    @FormField(ordinal = 1, type = FormFieldType.TEXTAREA, validate = {Validator.require})
     public String description;
 
 //    @FormField(ordinal = 3, type = FormFieldType.ENUM, validate = {Validator.require})
@@ -112,18 +109,6 @@ public class ActionMetadata extends OneStepOfMultiSteps implements IdentityName 
 //                return false;
 //            }
 //
-//            return true;
-//        }
-
-//        /**
-//         * 验证 displayName 字段
-//         */
-//        public boolean validateDisplayName(IFieldErrorHandler msgHandler, Context context,
-//                                          String fieldName, String value) {
-//            if (StringUtils.isEmpty(value)) {
-//                msgHandler.addFieldError(context, fieldName, "显示名称不能为空");
-//                return false;
-//            }
 //            return true;
 //        }
 

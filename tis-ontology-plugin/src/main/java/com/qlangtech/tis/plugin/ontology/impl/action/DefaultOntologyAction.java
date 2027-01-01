@@ -316,11 +316,6 @@ public class DefaultOntologyAction extends OntologyAction {
     }
 
     @Override
-    public String getDisplayName() {
-        return getMetadata().displayName;
-    }
-
-    @Override
     public String getDescription() {
         return getMetadata().description;
     }
@@ -382,7 +377,7 @@ public class DefaultOntologyAction extends OntologyAction {
          *
          * <p>响应体形状对应前端 {@code OntologyActionDetail}：
          * <pre>
-         * {name, displayName, description, domain, createTime, objectType,
+         * {name, description, domain, createTime, objectType,
          *  actionTypes: [规则分组显示名],
          *  rules: [{ruleName, ruleType, ruleTypeLabel, target, properties[]}],
          *  parameters, descriptors, previewDescriptors,
@@ -434,7 +429,6 @@ public class DefaultOntologyAction extends OntologyAction {
 
                     // ---- Overview 四行属性：全部来自第一步 Metadata + 宿主本体元信息 ----
                     result.put("name", defaultAction.getName());
-                    result.put("displayName", defaultAction.getDisplayName());
                     result.put("description", defaultAction.getDescription());
                     result.put("domain", ontologyName);
                     result.put("createTime", defaultAction.getCreate());

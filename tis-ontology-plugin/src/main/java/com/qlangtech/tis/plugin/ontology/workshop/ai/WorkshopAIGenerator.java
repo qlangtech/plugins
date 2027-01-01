@@ -355,7 +355,7 @@ public class WorkshopAIGenerator {
             done[0]++;
             if (itemSink != null) {
                 itemSink.accept(new WorkshopDraftItem(draftIdSeq.incrementAndGet(), WorkshopDraftItem.DraftKind.action,
-                        action.actionName(), action.host().getDisplayName(),
+                        action.actionName(), action.host().getDescription(),
                         List.of(), List.of()));
             }
             if (cb != null) {

@@ -116,7 +116,7 @@ public class TestSelectionLoop {
 
     private static final String FINAL_SELECTION = """
             {"components":{"widgets":["%s"],"variables":["%s"],
-             "actions":[{"actionName":"create_order","displayName":"创建订单",
+             "actions":[{"actionName":"create_order",
                          "objectTypeReference":"Order","ruleType":"CREATE"}]},
              "reasoning":"订单列表展示需对象集变量支撑"}"""
             .formatted(OBJECT_TABLE_WIDGET, OBJECT_SET_VARIABLE);
@@ -342,7 +342,6 @@ public class TestSelectionLoop {
         Assert.assertEquals(1, selection.actionSpecs().size());
         ActionSpec action = selection.actionSpecs().get(0);
         Assert.assertEquals("create_order", action.actionName());
-        Assert.assertEquals("创建订单", action.displayName());
         Assert.assertEquals("Order", action.objectTypeReference());
         Assert.assertEquals(ActionSpec.RuleType.CREATE, action.ruleType());
         Assert.assertFalse("应含选型理由", selection.reasoning().isEmpty());
@@ -493,10 +492,10 @@ public class TestSelectionLoop {
     @Test
     public void testParseActionProblemsAggregated() {
         PromptBuilder.SystemPromptBundle bundle = newPromptBuilder().buildSelectionPrompt(DOMAIN, REQUIREMENT);
-        // 聚合校验：actionName 非 snake_case + ruleType 非法 + OT 不在复用清单 + displayName 缺失
+        // 聚合校验：actionName 非 snake_case + ruleType 非法 + OT 不在复用清单
         String badActions = """
                 {"components":{"widgets":["%s"],"variables":["%s"],
-                 "actions":[{"actionName":"Create-Order","displayName":"",
+                 "actions":[{"actionName":"Create-Order",
                              "objectTypeReference":"Product","ruleType":"UPSERT"}]},
                  "reasoning":"多问题聚合"}"""
                 .formatted(OBJECT_TABLE_WIDGET, OBJECT_SET_VARIABLE);
@@ -508,7 +507,6 @@ public class TestSelectionLoop {
             Assert.assertTrue("应报 actionName 规范: " + msg, msg.contains("snake_case"));
             Assert.assertTrue("应报 ruleType 合法取值: " + msg, msg.contains("UPSERT"));
             Assert.assertTrue("应报 OT 不在复用清单: " + msg, msg.contains("Product"));
-            Assert.assertTrue("应报 displayName 缺失: " + msg, msg.contains("displayName"));
             // 合法清单三份齐全
             Assert.assertTrue(msg.contains(OBJECT_TABLE_WIDGET));
             Assert.assertTrue(msg.contains(OBJECT_SET_VARIABLE));

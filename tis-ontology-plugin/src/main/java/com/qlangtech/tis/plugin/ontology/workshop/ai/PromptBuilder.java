@@ -111,7 +111,7 @@ public class PromptBuilder {
                 - "录入/新增/创建" → ruleType CREATE
                 - "编辑/修改/更新" → ruleType MODIFY
                 - "删除" → ruleType DELETE
-                每个 Action: {actionName(snake_case), displayName(中文), objectTypeReference(上文对象类型), ruleType}
+                每个 Action: {actionName(snake_case), objectTypeReference(上文对象类型), ruleType}
                 只允许单对象类型单规则；需求未提数据操作则 actions 为空数组。
 
                 # 工具
@@ -124,7 +124,7 @@ public class PromptBuilder {
                 分析需求 → 选出需要的 widget impls、variable impls 和 actions → 输出 JSON：
                 { "components": { "widgets": ["Widget FQCN", ...],
                                   "variables": ["Variable FQCN", ...],
-                                  "actions": [{"actionName": "create_order", "displayName": "创建订单",
+                                  "actions": [{"actionName": "create_order",
                                                "objectTypeReference": "order", "ruleType": "CREATE"}] },
                   "reasoning": "一句话选型理由" }
                 注意 widgets/variables 返回完整 FQCN（与上文清单的 impl 一致，也是 schema 工具的入参）。

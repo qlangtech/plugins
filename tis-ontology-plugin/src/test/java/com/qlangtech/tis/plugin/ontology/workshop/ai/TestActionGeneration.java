@@ -227,7 +227,7 @@ public class TestActionGeneration {
         ActionInstanceBuilder builder = new ActionInstanceBuilder(
                 Mockito.mock(LLMProvider.class), new ComponentSchemaRegistry());
         try {
-            builder.build(new ActionSpec(ACTION_NAME, "创建订单", "NotExistObjectType",
+            builder.build(new ActionSpec(ACTION_NAME, "NotExistObjectType",
                             ActionSpec.RuleType.CREATE),
                     ONTOLOGY_DOMAIN_ID, List.of(), List.of());
             Assert.fail("OT 不存在应抛 GenerationException");
@@ -244,7 +244,7 @@ public class TestActionGeneration {
         try {
             // 存量重名（loadObjectTypeDetail 在重名检查之后，此处不会触达——域里无该 OT 时
             // 先撞重名抛错，正是本用例要钉的「程序化层失败直接抛、不进 LLM 轮」）
-            builder.build(new ActionSpec(ACTION_NAME, "创建订单", OT_NAME, ActionSpec.RuleType.CREATE),
+            builder.build(new ActionSpec(ACTION_NAME, OT_NAME, ActionSpec.RuleType.CREATE),
                     ONTOLOGY_DOMAIN_ID, List.of(ACTION_NAME), List.of());
             Assert.fail("与存量 Action 重名应抛 GenerationException");
         } catch (GenerationException e) {
@@ -311,21 +311,21 @@ public class TestActionGeneration {
         // validateRule（包私有，同包直调）：合法映射行零错误
         java.util.Set<String> otProps = java.util.Set.of("order_id", "amount", "createdAt");
         Assert.assertTrue("合法映射行应零错误", ActionInstanceBuilder.validateRule(rule,
-                new ActionSpec(ACTION_NAME, "创建订单", OT_NAME, ActionSpec.RuleType.CREATE),
+                new ActionSpec(ACTION_NAME, OT_NAME, ActionSpec.RuleType.CREATE),
                 otProps, java.util.Set.of("order_id", "amount", "createdAt")).isEmpty());
 
         // 悬空 target 报一条
         ObjectActionType badRule = instanceBuilder.build(
                 (JSONObject) JSONObject.parse(ruleJson("ghost_prop", "param")), ObjectActionType.class);
         List<String> errs = ActionInstanceBuilder.validateRule(badRule,
-                new ActionSpec(ACTION_NAME, "创建订单", OT_NAME, ActionSpec.RuleType.CREATE),
+                new ActionSpec(ACTION_NAME, OT_NAME, ActionSpec.RuleType.CREATE),
                 otProps, java.util.Set.of("order_id"));
         Assert.assertEquals(1, errs.size());
         Assert.assertTrue("应报 target 不在属性清单: " + errs.get(0), errs.get(0).contains("ghost_prop"));
 
         // ruleType 与 objectRule 不匹配报一条
         List<String> mismatch = ActionInstanceBuilder.validateRule(rule,
-                new ActionSpec(ACTION_NAME, "创建订单", OT_NAME, ActionSpec.RuleType.DELETE),
+                new ActionSpec(ACTION_NAME, OT_NAME, ActionSpec.RuleType.DELETE),
                 otProps, java.util.Set.of("order_id"));
         Assert.assertEquals(1, mismatch.size());
         Assert.assertTrue("应报规则类型不匹配: " + mismatch.get(0), mismatch.get(0).contains("DeleteObjectRule"));
@@ -346,7 +346,6 @@ public class TestActionGeneration {
 
         ActionMetadata metadata = new ActionMetadata();
         metadata.name = ACTION_NAME;
-        metadata.displayName = "创建订单";
         metadata.description = "AI 生成的创建订单 Action";
         ActionRuleSetter ruleSetter = new ActionRuleSetter();
         List<ActionType> rules = new ArrayList<>();
@@ -411,7 +410,6 @@ public class TestActionGeneration {
 
         ActionMetadata metadata = new ActionMetadata();
         metadata.name = ACTION_NAME;
-        metadata.displayName = "创建订单";
         metadata.description = "补偿测试";
         ActionRuleSetter ruleSetter = new ActionRuleSetter();
         List<ActionType> rules = new ArrayList<>();

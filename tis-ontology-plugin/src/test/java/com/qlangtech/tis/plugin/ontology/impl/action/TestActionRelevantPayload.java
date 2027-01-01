@@ -330,7 +330,6 @@ public class TestActionRelevantPayload {
     private static ActionMetadata metadata(String name) {
         ActionMetadata metadata = new ActionMetadata();
         metadata.name = name;
-        metadata.displayName = name + "-display";
         metadata.description = name + "-desc";
         return metadata;
     }

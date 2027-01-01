@@ -214,7 +214,6 @@ public class TestActionRuleSetterPersistence {
         StepSeededAction action = new StepSeededAction();
         ActionMetadata metadata = new ActionMetadata();
         metadata.name = actionName;
-        metadata.displayName = "规则页签测试 Action";
         metadata.description = "Rules 页签单独保存的落盘链路回归";
         action.seedSteps(new OneStepOfMultiSteps[]{
                 metadata,

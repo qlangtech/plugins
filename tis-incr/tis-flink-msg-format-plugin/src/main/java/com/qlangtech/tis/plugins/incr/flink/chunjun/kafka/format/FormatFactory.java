@@ -28,6 +28,7 @@ import com.qlangtech.plugins.incr.flink.launch.FlinkPropAssist.TISFlinkProp;
 import com.qlangtech.tis.datax.impl.DataxReader;
 import com.qlangtech.tis.extension.Describable;
 import com.qlangtech.tis.extension.Descriptor;
+import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.util.OverwriteProps;
 import com.qlangtech.tis.manage.common.Option;
 import com.qlangtech.tis.plugin.IPluginStore.AfterPluginSaved;
@@ -230,7 +231,7 @@ public abstract class FormatFactory implements Describable<FormatFactory>, IGues
         return StringUtils.split(value, ",");
     }
 
-    public static abstract class BasicFormatDescriptor extends Descriptor<FormatFactory> {
+    public static abstract class BasicFormatDescriptor extends Descriptor<FormatFactory> implements DescriptorUseableShortComment {
         public FlinkPropAssist.Options options;
 
         public BasicFormatDescriptor() {

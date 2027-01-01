@@ -23,6 +23,7 @@ import com.alibaba.fastjson.JSON;
 import com.qlangtech.plugins.incr.flink.launch.FlinkPropAssist.Options;
 import com.qlangtech.plugins.incr.flink.launch.FlinkPropAssist.TISFlinkProp;
 import com.qlangtech.tis.datax.impl.DataxReader;
+import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.ValidatorCommons;
 import com.qlangtech.tis.plugin.annotation.FormField;
@@ -149,7 +150,7 @@ public class SourceJsonFormatFactory extends FormatFactory {
 
 
     @TISExtension
-    public static class SourceDescriptor extends BasicFormatDescriptor {
+    public static class SourceDescriptor extends BasicFormatDescriptor implements DescriptorUseableShortComment {
 
 
         public SourceDescriptor() {
@@ -195,6 +196,11 @@ public class SourceJsonFormatFactory extends FormatFactory {
         @Override
         public final String getDisplayName() {
             return org.apache.flink.formats.json.JsonFormatFactory.IDENTIFIER;
+        }
+
+        @Override
+        public String shortComment() {
+            return "从Kafka消息队列中拉取消息并以 JSON 格式解析为源表数据";
         }
     }
 }

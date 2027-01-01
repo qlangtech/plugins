@@ -66,7 +66,7 @@ public abstract class FlinkCDCPGLikeSourceFactory extends MQListenerFactory {
     public Boolean dropSolt;
 
     /**
-     * https://ververica.github.io/flink-cdc-connectors/master/content/connectors/postgres-cdc.html#incremental-snapshot-optionshttps://ververica.github.io/flink-cdc-connectors/master/content/connectors/postgres-cdc.html#incremental-snapshot-options
+     * <a href="https://ververica.github.io/flink-cdc-connectors/master/content/connectors/postgres-cdc.html#incremental-snapshot-optionshttps://ververica.github.io/flink-cdc-connectors/master/content/connectors/postgres-cdc.html#incremental-snapshot-options">...</a>
      */
     @FormField(ordinal = 3, type = FormFieldType.ENUM, validate = {Validator.require})
     public String startupOptions;

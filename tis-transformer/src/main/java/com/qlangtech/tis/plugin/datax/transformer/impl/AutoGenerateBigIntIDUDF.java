@@ -18,12 +18,11 @@
 
 package com.qlangtech.tis.plugin.datax.transformer.impl;
 
-import com.alibaba.citrus.turbine.Context;
 import com.alibaba.datax.common.element.ColumnAwareRecord;
 import com.google.common.collect.Lists;
 import com.qlangtech.tis.extension.TISExtension;
+import com.qlangtech.tis.manage.common.IEnumTypeSer;
 import com.qlangtech.tis.manage.common.Option;
-import com.qlangtech.tis.plugin.IPluginStore.AfterPluginSaved;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
 import com.qlangtech.tis.plugin.annotation.Validator;
@@ -32,17 +31,14 @@ import com.qlangtech.tis.plugin.datax.transformer.OutputParameter;
 import com.qlangtech.tis.plugin.datax.transformer.UDFDefinition;
 import com.qlangtech.tis.plugin.datax.transformer.UDFDesc;
 import com.qlangtech.tis.plugin.datax.transformer.jdbcprop.TargetColType;
-import com.qlangtech.tis.util.IPluginContext;
 
 import java.lang.management.ManagementFactory;
 import java.lang.management.RuntimeMXBean;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
@@ -53,15 +49,13 @@ import java.util.function.Supplier;
  * @author: 百岁（baisui@qlangtech.com）
  * @create: 2025-04-03 17:47
  **/
-public class AutoGenerateBigIntIDUDF extends UDFDefinition implements AfterPluginSaved {
+public class AutoGenerateBigIntIDUDF extends UDFDefinition {
 
     @FormField(ordinal = 2, type = FormFieldType.ENUM, validate = {Validator.require})
-    public String valType;
+    public GenerateValueType valType;
 
     @FormField(ordinal = 3, type = FormFieldType.MULTI_SELECTABLE, validate = {Validator.require})
     public TargetColType to;
-
-    private transient GenerateValueType _valType;
 
     private TargetColType getTO() {
         return Objects.requireNonNull(this.to, "property to can not be null");
@@ -69,15 +63,6 @@ public class AutoGenerateBigIntIDUDF extends UDFDefinition implements AfterPlugi
 
     public static List<TargetColType> getCols() {
         return Lists.newArrayList();
-    }
-
-    public static List<Option> allSupportedValTypes() {
-        List<Option> types = Lists.newArrayList();
-        for (GenerateValueType type : GenerateValueType.values()) {
-            types.add(new Option(type.token));
-        }
-        return types;
-
     }
 
     @Override
@@ -93,28 +78,14 @@ public class AutoGenerateBigIntIDUDF extends UDFDefinition implements AfterPlugi
 
     @Override
     public void evaluate(ColumnAwareRecord record) {
-        record.setColumn(this.getTO().getName(), getGenValueType().valGen.get());
-    }
-
-    private GenerateValueType getGenValueType() {
-        if (this._valType == null) {
-            this._valType = GenerateValueType.parse(this.valType);
-        }
-        return this._valType;
-    }
-
-    @Override
-    public void afterSaved(IPluginContext pluginContext, Optional<Context> context) {
-        this._valType = null;
+        record.setColumn(this.getTO().getName(), this.valType.generate());
     }
 
     @Override
     public List<UDFDesc> getLiteria() {
         List<UDFDesc> result = Lists.newArrayList();
         result.add(new UDFDesc(KEY_TO, getTO().getLiteria()));
-
-        final GenerateValueType valType = GenerateValueType.parse(this.valType);
-        result.add(new UDFDesc("value type", valType + "(" + valType.token + ")"));
+        result.add(new UDFDesc("value type", this.valType + "(" + this.valType.valueToken() + ")"));
         return result;
     }
 
@@ -125,25 +96,28 @@ public class AutoGenerateBigIntIDUDF extends UDFDefinition implements AfterPlugi
         }
     };
 
-    public enum GenerateValueType {
+    public enum GenerateValueType implements IEnumTypeSer {
         AUTO_INCR("auto_incr", () -> {
             return atomicLongGen.get().getAndIncrement();
         }), AUTO_SNOWFLAKE_ID("base_on_snowflake", () -> {
             return CodeGenerateUtils.genCode();
         });
         public final String token;
-        private Supplier<Long> valGen;
+        private final Supplier<Long> valGen;
 
-        public static GenerateValueType parse(String token) {
-            for (GenerateValueType type : GenerateValueType.values()) {
-                if (type.token.equalsIgnoreCase(token)) {
-                    return type;
-                }
-            }
-            throw new IllegalStateException("illegal token:" + token);
+        /**
+         * @return 生成主键值（自增 / 雪花算法）
+         */
+        public long generate() {
+            return this.valGen.get();
         }
 
-        private GenerateValueType(String token, Supplier<Long> valGen) {
+        @Override
+        public String valueToken() {
+            return this.token;
+        }
+
+        GenerateValueType(String token, Supplier<Long> valGen) {
             this.token = token;
             this.valGen = valGen;
         }

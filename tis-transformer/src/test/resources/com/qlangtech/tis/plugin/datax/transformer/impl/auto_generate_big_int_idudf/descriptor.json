@@ -20,11 +20,11 @@
 					"enum": [
 						{
 							"val": "auto_incr",
-							"label": "auto_incr"
+							"label": "AUTO_INCR"
 						},
 						{
 							"val": "base_on_snowflake",
-							"label": "base_on_snowflake"
+							"label": "AUTO_SNOWFLAKE_ID"
 						}
 					]
 				},

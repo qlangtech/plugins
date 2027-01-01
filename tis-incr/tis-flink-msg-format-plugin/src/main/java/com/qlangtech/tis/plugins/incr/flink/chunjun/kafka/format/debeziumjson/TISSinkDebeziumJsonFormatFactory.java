@@ -21,6 +21,7 @@ package com.qlangtech.tis.plugins.incr.flink.chunjun.kafka.format.debeziumjson;
 import com.alibaba.citrus.turbine.Context;
 import com.qlangtech.plugins.incr.flink.launch.FlinkPropAssist.Options;
 import com.qlangtech.tis.datax.impl.DataxReader;
+import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.kafka.consumer.KafkaStructuredRecord;
 import com.qlangtech.tis.plugins.incr.flink.chunjun.kafka.format.FormatFactory;
@@ -144,7 +145,7 @@ public class TISSinkDebeziumJsonFormatFactory extends FormatFactory {
 
 
     @TISExtension
-    public static class DftDescriptor extends BasicFormatDescriptor {
+    public static class DftDescriptor extends BasicFormatDescriptor implements DescriptorUseableShortComment {
         public DftDescriptor() {
             super();
 //            ConfigOptions.key(KafkaDataSinkOptions.DEBEZIUM_JSON_INCLUDE_SCHEMA_ENABLED )
@@ -165,6 +166,11 @@ public class TISSinkDebeziumJsonFormatFactory extends FormatFactory {
         @Override
         public String getDisplayName() {
             return org.apache.flink.formats.json.debezium.DebeziumJsonFormatFactory.IDENTIFIER;
+        }
+
+        @Override
+        public String shortComment() {
+            return "将变更记录以 Debezium JSON 格式序列化后写入Kafka消息队列";
         }
     }
 }

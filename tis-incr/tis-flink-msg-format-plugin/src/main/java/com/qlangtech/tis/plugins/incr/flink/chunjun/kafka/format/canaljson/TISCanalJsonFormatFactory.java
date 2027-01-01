@@ -23,6 +23,7 @@ import com.alibaba.fastjson.JSON;
 import com.qlangtech.plugins.incr.flink.launch.FlinkPropAssist.Options;
 import com.qlangtech.plugins.incr.flink.launch.FlinkPropAssist.TISFlinkProp;
 import com.qlangtech.tis.datax.impl.DataxReader;
+import com.qlangtech.tis.extension.DescriptorUseableShortComment;
 import com.qlangtech.tis.extension.TISExtension;
 import com.qlangtech.tis.plugin.annotation.FormField;
 import com.qlangtech.tis.plugin.annotation.FormFieldType;
@@ -205,7 +206,7 @@ public class TISCanalJsonFormatFactory extends FormatFactory {
 
 
     @TISExtension
-    public static class DftDescriptor extends BasicFormatDescriptor {
+    public static class DftDescriptor extends BasicFormatDescriptor implements DescriptorUseableShortComment {
 
 
         public DftDescriptor() {
@@ -227,6 +228,11 @@ public class TISCanalJsonFormatFactory extends FormatFactory {
         @Override
         public String getDisplayName() {
             return CanalJsonFormatFactory.IDENTIFIER;
+        }
+
+        @Override
+        public String shortComment() {
+            return "将变更记录以 Canal JSON 格式序列化后写入Kafka消息队列";
         }
     }
 

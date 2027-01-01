@@ -6,7 +6,6 @@
   },
   "valType": {
     "help": "选择生成bigInt值的类型，一种是线程绑定的基于AtomicLong的自增类型，另外一种是基于Twitter snowflake algorithm的Long类型值生成",
-    "dftVal": "base_on_snowflake",
-    "enum": "com.qlangtech.tis.plugin.datax.transformer.impl.AutoGenerateBigIntIDUDF.allSupportedValTypes()"
+    "dftVal": "base_on_snowflake"
   }
 }

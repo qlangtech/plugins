@@ -54,7 +54,7 @@ public class TestAutoGenerateBigIntIDUDF extends BasicUDFDefinitionTest<AutoGene
         virtualCol.name = addedField;
         typeCol.setTarget(virtualCol);
         typeCol.setType(DataType.createVarChar(32));
-        autoGen.valType = GenerateValueType.AUTO_SNOWFLAKE_ID.token;
+        autoGen.valType = GenerateValueType.AUTO_SNOWFLAKE_ID;
         autoGen.to = typeCol;
         return autoGen;
     }
